@@ -9,6 +9,7 @@ import {
   VoiceNoteRecorder,
 } from './mediaCapture.ts';
 import Icon from '../components/Icon.jsx';
+import { EXIDX } from '../lib/exercises.ts';
 import { Thumb } from '../components/Media.jsx';
 import { startOrPreview } from '../components/StartSheets.jsx';
 import { Button } from '../components/ui.jsx';
@@ -40,6 +41,23 @@ export default function ForjaCoachView() {
   useEffect(() => {
     void hydrateNative();
   }, [hydrateNative]);
+
+  // Keep chat height locked to real visible viewport when Android/iOS keyboard opens
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const sync = () => {
+      document.documentElement.style.setProperty('--fj-vvh', `${Math.round(vv.height)}px`);
+    };
+    sync();
+    vv.addEventListener('resize', sync);
+    vv.addEventListener('scroll', sync);
+    return () => {
+      vv.removeEventListener('resize', sync);
+      vv.removeEventListener('scroll', sync);
+      document.documentElement.style.removeProperty('--fj-vvh');
+    };
+  }, []);
 
   const [panel, setPanel] = useState('none');
   const [input, setInput] = useState('');
@@ -114,17 +132,17 @@ export default function ForjaCoachView() {
   };
 
   return (
-    <div className="narrow fj-coach-shell">
+    <div className="fj-coach-shell">
       <div className="hdr" style={{ marginBottom: 8, flexShrink: 0 }}>
         <div className="row" style={{ gap: 8, minWidth: 0 }}>
-          <button type="button" className="iconbtn" data-back="/home" onClick={() => nav('/home')} aria-label="Volver">
+          <button type="button" className="iconbtn" data-back="/hoy" onClick={() => nav('/hoy')} aria-label="Volver">
             <Icon name="chevronLeft" />
           </button>
           <div style={{ minWidth: 0 }}>
-            <h1 style={{ fontSize: 19 }}>Coach Aliado</h1>
+            <h1 style={{ fontSize: 19 }}>Aliado</h1>
             <div className="sub">
               {coachThinking
-                ? 'Analizando tu semana...'
+                ? 'Pensando en tu plan...'
                 : connected
                   ? `Conectado · ${aiSettings.coachModel}`
                   : 'Modo local (toca 🔑 para Gemini Key)'}
@@ -171,8 +189,8 @@ export default function ForjaCoachView() {
           </div>
           <input className="input" type="password" value={keyDraft} onChange={(e) => setKeyDraft(e.target.value)} placeholder="AIza..." />
           <div className="fj-grid2" style={{ marginTop: 8 }}>
-            <input className="input" value={coachModelDraft} onChange={(e) => setCoachModelDraft(e.target.value)} placeholder="gemini-3.8-flash" style={{ fontSize: 12.5 }} />
-            <input className="input" value={fastModelDraft} onChange={(e) => setFastModelDraft(e.target.value)} placeholder="gemini-3.5-flash-lite" style={{ fontSize: 12.5 }} />
+            <input className="input" value={coachModelDraft} onChange={(e) => setCoachModelDraft(e.target.value)} placeholder="gemini-2.5-flash" style={{ fontSize: 12.5 }} />
+            <input className="input" value={fastModelDraft} onChange={(e) => setFastModelDraft(e.target.value)} placeholder="gemini-2.5-flash-lite" style={{ fontSize: 12.5 }} />
           </div>
           <div style={{ marginTop: 8 }}>
             <Button
@@ -181,8 +199,8 @@ export default function ForjaCoachView() {
               onClick={() => {
                 updateAiSettings({
                   geminiApiKey: keyDraft.trim(),
-                  coachModel: coachModelDraft.trim() || 'gemini-3.8-flash',
-                  fastModel: fastModelDraft.trim() || 'gemini-3.5-flash-lite',
+                  coachModel: coachModelDraft.trim() || 'gemini-2.5-flash',
+                  fastModel: fastModelDraft.trim() || 'gemini-2.5-flash-lite',
                 });
                 setPanel('none');
               }}
@@ -409,7 +427,7 @@ function CoachPreviewCard({ card, onConfirm, onReject, onUndo }) {
                 alignItems: 'center',
               }}
             >
-              <Thumb id={ex.id} size={38} />
+              {EXIDX[ex.id] && <Thumb ex={EXIDX[ex.id]} />}
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div className="small" style={{ fontWeight: 600, lineHeight: 1.25 }}>
                   {ex.name}

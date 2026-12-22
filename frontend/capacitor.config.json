@@ -1,17 +1,28 @@
 {
   "appId": "com.forja.opengym",
-  "appName": "openGym Forja",
+  "appName": "Forja Aliado",
   "webDir": "dist",
   "backgroundColor": "#0c0e12",
+  "server": {
+    "url": "https://wicho1981.github.io/openGym-forja/",
+    "cleartext": false,
+    "allowNavigation": [
+      "wicho1981.github.io",
+      "generativelanguage.googleapis.com"
+    ]
+  },
   "android": {
     "allowMixedContent": true
   },
   "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    },
     "SystemBars": {
       "insetsHandling": "disable"
     },
     "SplashScreen": {
-      "launchShowDuration": 8000,
+      "launchShowDuration": 4000,
       "launchAutoHide": true,
       "launchFadeOutDuration": 180,
       "backgroundColor": "#0c0e12",

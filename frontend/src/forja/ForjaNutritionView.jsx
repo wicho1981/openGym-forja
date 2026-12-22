@@ -104,7 +104,7 @@ export default function ForjaNutritionView() {
     <div className="narrow">
       <div className="hdr">
         <div className="row" style={{ gap: 8 }}>
-          <button type="button" className="iconbtn" data-back="/home" onClick={() => nav('/home')} aria-label="Volver">
+          <button type="button" className="iconbtn" data-back="/cerebro" onClick={() => nav('/cerebro')} aria-label="Volver">
             <Icon name="chevronLeft" />
           </button>
           <div>

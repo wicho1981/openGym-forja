@@ -18,6 +18,13 @@ import { COLOMBIAN_FOODS_CATALOG } from './foodsColombia.ts';
 import { createMemoryItem, reconcileMemories } from './memoryManager.ts';
 import { buildSmartFitOpenGymRoutines, buildStarterColombianMenu } from './smartfitStarter.ts';
 import { runForjaCoachTurn } from './coachService.ts';
+import {
+  buildTailoredDayRoutineOffline,
+  type TailoredDayRoutineResult,
+} from './routineBuilder.ts';
+import type { ManualDailyCheckin } from './sensorEngine.ts';
+import { normalizeGeminiModel } from './geminiClient.ts';
+import type { PlannedExerciseDraft } from './types.ts';
 import { useStore } from '../store/useStore.js';
 import { logWeighIn } from '../lib/bodyweight.js';
 import { MOBILE, readJsonFile, writeJsonFile } from '../lib/mobile.js';
@@ -26,6 +33,12 @@ import { useUI } from '../store/useUI.js';
 const STORAGE_KEY = 'forja_opengym_v1';
 const NATIVE_FILE = 'forja-nutrition.json';
 
+export interface StoredTodayPlan {
+  date: string;
+  routine: TailoredDayRoutineResult;
+  routineId?: string;
+}
+
 interface PersistedForjaData {
   profile: ForjaProfile;
   aiSettings: ForjaAiSettings;
@@ -33,6 +46,8 @@ interface PersistedForjaData {
   weeklyMenu: WeeklyMenuPlan;
   memories: MemoryItem[];
   chatMessages: CoachMessage[];
+  manualCheckin: ManualDailyCheckin | null;
+  todayPlan: StoredTodayPlan | null;
 }
 
 function defaultProfile(): ForjaProfile {
@@ -80,11 +95,9 @@ function defaultWelcomeMessages(): CoachMessage[] {
       id: 'welcome_forja_opengym',
       role: 'assistant',
       content:
-        '¡Hola! Soy **Coach Aliado** dentro de **openGym Forja**.\n\n' +
-        'Conecto tus **entrenamientos y animaciones reales de openGym** con tu **nutrición colombiana (TCAC + D1/Ara)** y tu **TDEE adaptativo**.\n\n' +
-        '• Escríbeme, mándame nota de voz o foto de tu plato.\n' +
-        '• Todos los cambios importantes aparecen como **Tarjeta de Vista Previa** para que tú confirmes o deshagas.\n' +
-        '• Toca el botón de llave arriba para pegar tu **Gemini API Key gratuita**.',
+        '¡Hola! Soy **Aliado**, tu asistente personal de gimnasio.\n\n' +
+        'Te armo la **rutina de hoy** según tu báscula, sueño, pasos, historial y recuerdos — con animaciones reales.\n\n' +
+        'Dime cuánto tiempo tienes, si te molesta algo o mándame foto/voz de tu comida si quieres llevarla.',
       createdAt: new Date().toISOString(),
     },
   ];
@@ -101,8 +114,8 @@ function loadSyncInitial(): PersistedForjaData {
         profile,
         aiSettings: {
           geminiApiKey: parsed.aiSettings?.geminiApiKey ?? '',
-          coachModel: parsed.aiSettings?.coachModel || 'gemini-3.8-flash',
-          fastModel: parsed.aiSettings?.fastModel || 'gemini-3.5-flash-lite',
+          coachModel: normalizeGeminiModel(parsed.aiSettings?.coachModel, 'coach'),
+          fastModel: normalizeGeminiModel(parsed.aiSettings?.fastModel, 'fast'),
         },
         meals: Array.isArray(parsed.meals) ? parsed.meals : [],
         weeklyMenu:
@@ -117,6 +130,8 @@ function loadSyncInitial(): PersistedForjaData {
           Array.isArray(parsed.chatMessages) && parsed.chatMessages.length > 0
             ? parsed.chatMessages
             : defaultWelcomeMessages(),
+        manualCheckin: parsed.manualCheckin ?? null,
+        todayPlan: parsed.todayPlan ?? null,
       };
     }
   } catch {
@@ -128,8 +143,8 @@ function loadSyncInitial(): PersistedForjaData {
     profile,
     aiSettings: {
       geminiApiKey: '',
-      coachModel: 'gemini-3.8-flash',
-      fastModel: 'gemini-3.5-flash-lite',
+      coachModel: 'gemini-2.5-flash',
+      fastModel: 'gemini-2.5-flash-lite',
     },
     meals: [],
     weeklyMenu: buildStarterColombianMenu({
@@ -145,6 +160,8 @@ function loadSyncInitial(): PersistedForjaData {
       }),
     ],
     chatMessages: defaultWelcomeMessages(),
+    manualCheckin: null,
+    todayPlan: null,
   };
 }
 
@@ -259,6 +276,17 @@ interface ForjaState extends PersistedForjaData {
   confirmPreviewCard: (messageId: string, cardId: string) => void;
   rejectPreviewCard: (messageId: string, cardId: string) => void;
   undoPreviewCard: (messageId: string, cardId: string) => void;
+  setManualCheckin: (patch: Partial<ManualDailyCheckin>) => void;
+  ensureTodayPlan: (hint?: string) => StoredTodayPlan;
+  regenerateTodayPlan: (hint: string) => StoredTodayPlan;
+  swapExerciseInTodayPlan: (index: number, replacement: PlannedExerciseDraft, sorenessNote?: string) => void;
+  logCompletedForjaSession: (params: {
+    routineName: string;
+    durationSec: number;
+    entries: Array<{ id: string; name: string; setsDone: Array<{ weight: number; reps?: number; sec?: number }> }>;
+    effort: 'suave' | 'justo' | 'pesado';
+    sorenessNote?: string;
+  }) => void;
 }
 
 const initial = loadSyncInitial();
@@ -271,6 +299,8 @@ function snapshot(s: ForjaState): PersistedForjaData {
     weeklyMenu: s.weeklyMenu,
     memories: s.memories,
     chatMessages: s.chatMessages,
+    manualCheckin: s.manualCheckin,
+    todayPlan: s.todayPlan,
   };
 }
 
@@ -289,7 +319,12 @@ export const useForjaStore = create<ForjaState>((set, get) => ({
       );
       set((s) => ({
         profile: { ...s.profile, ...disk.profile },
-        aiSettings: { ...s.aiSettings, ...(disk.aiSettings ?? {}) },
+        aiSettings: {
+          ...s.aiSettings,
+          ...(disk.aiSettings ?? {}),
+          coachModel: normalizeGeminiModel(disk.aiSettings?.coachModel ?? s.aiSettings.coachModel, 'coach'),
+          fastModel: normalizeGeminiModel(disk.aiSettings?.fastModel ?? s.aiSettings.fastModel, 'fast'),
+        },
         meals: Array.isArray(disk.meals) ? disk.meals : s.meals,
         weeklyMenu: disk.weeklyMenu ?? s.weeklyMenu,
         memories: reconciled.updated,
@@ -298,11 +333,119 @@ export const useForjaStore = create<ForjaState>((set, get) => ({
           Array.isArray(disk.chatMessages) && disk.chatMessages.length > 0
             ? disk.chatMessages
             : s.chatMessages,
+        manualCheckin: disk.manualCheckin ?? s.manualCheckin,
+        todayPlan: disk.todayPlan ?? s.todayPlan,
         hydratedNative: true,
       }));
       return;
     }
     set({ hydratedNative: true });
+  },
+
+  setManualCheckin: (patch) => {
+    const today = new Date().toISOString().slice(0, 10);
+    set((s) => ({
+      manualCheckin: {
+        ...(s.manualCheckin?.date === today ? s.manualCheckin : { date: today }),
+        ...patch,
+        date: today,
+      },
+    }));
+    persistForja(snapshot(get()));
+  },
+
+  ensureTodayPlan: (hint = '') => {
+    const today = new Date().toISOString().slice(0, 10);
+    const existing = get().todayPlan;
+    if (existing && existing.date === today && existing.routine.exercises.length > 0 && !hint) {
+      return existing;
+    }
+    return get().regenerateTodayPlan(hint);
+  },
+
+  regenerateTodayPlan: (hint) => {
+    const today = new Date().toISOString().slice(0, 10);
+    const S = useStore.getState().S as { workouts?: Array<{ d?: string; name?: string }> };
+    const recentWorkoutsSummary = (Array.isArray(S?.workouts) ? S.workouts : [])
+      .slice(-5)
+      .map((w) => `${w.d ?? ''}: ${w.name ?? ''}`)
+      .join('; ');
+    const routine = buildTailoredDayRoutineOffline({
+      profile: get().profile,
+      memories: get().memories,
+      recentWorkoutsSummary,
+      userText: hint,
+    });
+    const nextPlan: StoredTodayPlan = { date: today, routine };
+    set({ todayPlan: nextPlan });
+    persistForja(snapshot(get()));
+    return nextPlan;
+  },
+
+  swapExerciseInTodayPlan: (index, replacement, sorenessNote) => {
+    const cur = get().todayPlan;
+    if (!cur) return;
+    const exercises = cur.routine.exercises.map((ex, i) => (i === index ? replacement : ex));
+    set({
+      todayPlan: {
+        ...cur,
+        routine: { ...cur.routine, exercises },
+      },
+    });
+    if (sorenessNote && sorenessNote.trim()) {
+      get().addMemory({
+        layer: 'episodic_temp',
+        category: 'lesion_molestia',
+        content: sorenessNote.trim(),
+        expiresInDays: 7,
+      });
+    } else {
+      persistForja(snapshot(get()));
+    }
+    useUI.getState().toast(`Cambiado a ${replacement.name}`);
+  },
+
+  logCompletedForjaSession: ({ routineName, durationSec, entries, effort, sorenessNote }) => {
+    const now = Date.now();
+    const today = new Date().toISOString().slice(0, 10);
+    const vol = entries.reduce(
+      (sum, e) =>
+        sum + e.setsDone.reduce((s, st) => s + (st.weight || 0) * (st.reps || 0), 0),
+      0
+    );
+
+    useStore.getState().update((s: Record<string, unknown>) => {
+      const workouts = Array.isArray(s.workouts) ? [...(s.workouts as unknown[])] : [];
+      workouts.unshift({
+        id: `fj_w_${now.toString(36)}`,
+        d: today,
+        start: now - Math.max(60, durationSec) * 1000,
+        end: now,
+        name: routineName,
+        vol: Math.round(vol),
+        notes: `Sensación: ${effort}${sorenessNote?.trim() ? ` · Molestia: ${sorenessNote.trim()}` : ''}`,
+        entries: entries.map((e) => ({
+          id: e.id,
+          sets: e.setsDone.map((st) => ({
+            w: st.weight,
+            ...(st.sec ? { sec: st.sec } : { r: st.reps ?? 12 }),
+            done: true,
+          })),
+        })),
+      });
+      s.workouts = workouts;
+    });
+
+    if (sorenessNote && sorenessNote.trim()) {
+      get().addMemory({
+        layer: 'episodic_temp',
+        category: 'lesion_molestia',
+        content: sorenessNote.trim(),
+        expiresInDays: 7,
+      });
+    }
+
+    useUI.getState().toast('¡Sesión guardada! Tu Agente ya ajustó tu historial.');
   },
 
   saveProfileSetup: (input) => {
@@ -723,7 +866,28 @@ export const useForjaStore = create<ForjaState>((set, get) => ({
         dayPlan[todayIso] = routineId;
         s.dayPlan = dayPlan;
       });
-      useUI.getState().toast(`"${routineName}" lista para hoy en openGym`);
+      set({
+        todayPlan: {
+          date: todayIso,
+          routineId,
+          routine: {
+            routineName,
+            emoji,
+            focusLabel: routineName.replace(/^Hoy\s*·\s*/i, ''),
+            estimatedMinutes: rawEx.length <= 4 ? 30 : 42,
+            exercises: rawEx.map((e) => ({
+              id: e.id,
+              name: String((e as { name?: string }).name || e.id),
+              sets: e.sets,
+              ...(e.sec ? { sec: e.sec } : { reps: e.reps ?? 12 }),
+              weight: e.weight ?? 0,
+            })),
+            rationale: card.rationale || 'Sesión personalizada por tu Agente Aliado.',
+            guardrailNote: card.guardrailNote,
+          },
+        },
+      });
+      useUI.getState().toast(`"${routineName}" lista para hoy`);
     }
 
     set((s) => ({

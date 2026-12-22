@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -7,6 +8,8 @@ import { parseMealTextOffline } from './foodMatcher.ts';
 import { createMemoryItem, reconcileMemories } from './memoryManager.ts';
 import { buildSmartFitOpenGymRoutines } from './smartfitStarter.ts';
 import { buildTailoredDayRoutineOffline } from './routineBuilder.ts';
+import { buildSanitizedGeminiContents, normalizeGeminiModel } from './geminiClient.ts';
+import { computeReadiness } from './sensorEngine.ts';
 import { EXIDX } from '../lib/exercises.ts';
 
 describe('Forja Nutrition, SmartFit Real-Animation IDs & Memory', () => {
@@ -159,5 +162,47 @@ describe('Forja Nutrition, SmartFit Real-Animation IDs & Memory', () => {
       expect(EXIDX[ex.id]).toBeTruthy();
       expect(existsSync(resolve(mediaRoot, 'clip', `${ex.id}.mp4`))).toBe(true);
     }
+  });
+
+  it('sanitizes Gemini turn history (drops leading model welcome & duplicate user turns) and upgrades stale model names', () => {
+    expect(normalizeGeminiModel('gemini-3.8-flash', 'coach')).toBe('gemini-2.5-flash');
+    expect(normalizeGeminiModel('gemini-3.5-flash-lite', 'fast')).toBe('gemini-2.5-flash-lite');
+
+    const contents = buildSanitizedGeminiContents({
+      systemInstruction: 'sys',
+      history: [
+        { role: 'assistant', text: 'Bienvenido!' },
+        { role: 'user', text: 'Dame una cena' },
+        { role: 'assistant', text: 'Pechuga con huevos.' },
+        { role: 'user', text: 'Quien eres' },
+      ],
+      userText: 'Quien eres',
+    });
+    expect(contents[0]?.role).toBe('user');
+    expect(contents.length).toBe(3);
+    expect(contents.map((c) => c.role)).toEqual(['user', 'model', 'user']);
+  });
+
+  it('computes Readiness score from sleep, steps, workouts, and active injuries', () => {
+    const low = computeReadiness({
+      sensors: {
+        date: '2026-12-22',
+        weightKg: 148,
+        weightDeltaWeekKg: -0.5,
+        bodyFatPct: null,
+        sleepHours: 5.0,
+        restingHr: 72,
+        hrvMs: null,
+        steps: 3200,
+        source: { weight: 'manual', vitals: 'manual' },
+        healthConnect: { available: false, platform: null, readWeight: false, readBody: false, readVitals: false },
+      },
+      manualCheckin: { date: '2026-12-22', sleepHours: 5.0, energy: 'baja' },
+      recentWorkoutDaysAgo: 1,
+      workoutsLast7Days: 3,
+      activeMemories: [],
+    });
+    expect(low.band).toBe('naranja');
+    expect(low.suggestedIntensity).toBe('suave');
   });
 });

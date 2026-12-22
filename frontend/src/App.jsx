@@ -114,8 +114,12 @@ const Muscles = lazyView(() => import('./views/Muscles.jsx'))
 // The community library of the server (views/Community.jsx): only with LIBRARY=on and the module on.
 const Community = lazyView(() => import('./views/Community.jsx'))
 const SettingsRoute = lazyView(() => import('./views/Settings.jsx').then(m => ({ default: m.SettingsRoute })))
+const ForjaTodayView = lazyView(() => import('./forja/ForjaTodayView.jsx'))
+const ForjaTrainView = lazyView(() => import('./forja/ForjaTrainView.jsx'))
+const ForjaBrainView = lazyView(() => import('./forja/ForjaBrainView.jsx'))
 const ForjaNutritionView = lazyView(() => import('./forja/ForjaNutritionView.jsx'))
 const ForjaCoachView = lazyView(() => import('./forja/ForjaCoachView.jsx'))
+import ForjaNavBar from './forja/ForjaNavBar.jsx'
 // The app tour's overlay (components/Tour.jsx): fetched when it opens, never before.
 const loadTour = () => import('./components/Tour.jsx')
 const Tour = lazy(loadTour)
@@ -372,9 +376,26 @@ function Shell() {
     document.body.classList.toggle('no-tabbar', inWorkout)
     return () => document.body.classList.remove('no-tabbar')
   }, [inWorkout])
+  // Auto-enter local Spanish mode on first launch so user lands straight on HOY without server pairing screens
+  useEffect(() => {
+    if (!needsMobileOnboarding) return
+    const st = useStore.getState()
+    if (typeof st.chooseLocalMode === 'function') {
+      void Promise.resolve(st.chooseLocalMode()).then(() => {
+        useStore.getState().update(s => { s.lang = 'es'; s.langAuto = false })
+      })
+    }
+  }, [needsMobileOnboarding])
+
+  const inForjaMode = ['/hoy', '/entrenar', '/cerebro', '/nutrition'].includes(loc.pathname)
+  useEffect(() => {
+    if (inForjaMode || loc.pathname === '/forja-coach') {
+      document.documentElement.removeAttribute('data-season')
+    }
+  }, [inForjaMode, loc.pathname])
   // The chat owns the bottom of the screen as well: its composer sits where the tabs would be.
   // The first-launch card has no tabs either: they changed the route behind it.
-  const noTabs = inWorkout || loc.pathname === '/coach' || loc.pathname === '/forja-coach' || needsMobileOnboarding || permSteps
+  const noTabs = inWorkout || inForjaMode || loc.pathname === '/coach' || loc.pathname === '/forja-coach' || needsMobileOnboarding || permSteps
 
   const authed = user || isGuest
   // The first setup is through (sign-in or "Use on this device", and the phone's permission
@@ -385,12 +406,12 @@ function Shell() {
   const tour = useTour()
   const setupDone = authed && ready && !needsMobileOnboarding && !permSteps
   // Google Play: the one-time offer of sharper animations, once set up and not mid-workout.
-  useAnimOffer(setupDone && !inWorkout)
+  useAnimOffer(setupDone && !inWorkout && !inForjaMode)
   // A tapped NFC sticker (components/Nfc.jsx): one that opened the app waits for the setup.
   useNfcTagLinks(setupDone)
   // A friend's routine link (components/RoutineShare.jsx): the same wait for the setup.
   useRoutineLinks(setupDone)
-  useTourOffer(setupDone, loadTour)
+  useTourOffer(setupDone && !inForjaMode, loadTour)
   // The boot screen in index.html covers the start; it goes once there is something to show.
   useEffect(() => { if (ready || authed) hideBoot() }, [ready, authed])
   if (!ready && !authed) return (
@@ -403,6 +424,9 @@ function Shell() {
 
   const view = l => (!authed ? <Login /> : needsMobileOnboarding ? <MobileOnboarding /> : permSteps ? <PermissionSteps /> : (
     <Routes location={l}>
+      <Route path="/hoy" element={<ForjaTodayView />} />
+      <Route path="/entrenar" element={<ForjaTrainView />} />
+      <Route path="/cerebro" element={<ForjaBrainView />} />
       <Route path="/home" element={<Home />} />
       <Route path="/nutrition" element={<ForjaNutritionView />} />
       <Route path="/forja-coach" element={<ForjaCoachView />} />
@@ -439,11 +463,11 @@ function Shell() {
       {isOn(S, 'coach') && <Route path="/coach/setup" element={<CoachSetup />} />}
       {/* Until boot has asked /api/me, the cached user may be from before an admin grant (or there is
           none yet): a reload on /admin waits for the answer instead of bouncing to Home. */}
-      <Route path="/admin" element={user?.admin ? <Admin /> : ready ? <Navigate to="/home" replace /> : null} />
+      <Route path="/admin" element={user?.admin ? <Admin /> : ready ? <Navigate to="/hoy" replace /> : null} />
       {/* The dashboard decides for itself once the config is in, so a deep link survives the boot. */}
       {user && <Route path="/trainer" element={<Trainer />} />}
       {user && <Route path="/trainer/m/:id" element={<Trainer />} />}
-      <Route path="*" element={<Navigate to="/home" replace />} />
+      <Route path="*" element={<Navigate to="/hoy" replace />} />
     </Routes>
   ))
   const showPreview = !!preview && preview !== loc.pathname && authed && !needsMobileOnboarding && !permSteps
@@ -462,8 +486,9 @@ function Shell() {
       {/* Outside #app: the view's fade-in animates a transform, and a fixed element inside it
           would ride along with the page for the length of it. Decides for itself when to show —
           including on the sign-in screen, when the server has just ended the session. */}
-      <SyncBanner />
+      {!inForjaMode && <SyncBanner />}
       {!noTabs && <TabBar onStart={startOrPreview} onPick={startPickerSheet} />}
+      {inForjaMode && authed && !needsMobileOnboarding && !permSteps && <ForjaNavBar />}
       {!noTabs && authed && <ScrollTopButton off={loc.pathname === '/workout'} path={loc.pathname} />}
       <RestTimer />
       {/* A circuit's clock, the whole screen (lib/circuit.js): opened from its card in the workout. */}
@@ -472,11 +497,10 @@ function Shell() {
       <Toast />
       <TimerFlash />
       {tour && authed && <Suspense fallback={null}><Tour /></Suspense>}
-      {/* Seasonal decoration (lib/seasonal.js): nothing, and nothing loaded, out of season. Never
-          over a running workout or the first-launch screens. */}
-      {authed && !needsMobileOnboarding && !permSteps && <SeasonalLayer hidden={inWorkout || loc.pathname === '/workout'} />}
+      {/* Seasonal decoration (lib/seasonal.js): omitted on clean Forja Assistant routes. */}
+      {authed && !needsMobileOnboarding && !permSteps && !inForjaMode && loc.pathname !== '/forja-coach' && <SeasonalLayer hidden={inWorkout || loc.pathname === '/workout'} />}
       {/* Your year in openGym (components/WrappedEntry.jsx): nothing loaded until it is opened. */}
-      {authed && isOn(S, 'motivation') && <WrappedLayer ready={setupDone} />}
+      {authed && isOn(S, 'motivation') && !inForjaMode && <WrappedLayer ready={setupDone} />}
     </>
   )
 }

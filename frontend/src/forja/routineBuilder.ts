@@ -53,6 +53,57 @@ const SMARTFIT_POOL: CuratedCandidate[] = [
   { id: '2141', esName: 'Caminata en elíptica', area: 'cardio', sets: 1, sec: 900, weight: 0, jointTags: [] },
 ];
 
+export function getExerciseTip(id: string): string {
+  const tips: Record<string, string> = {
+    '0739': 'Espalda bien apoyada en el respaldo; baja controlado sin despegar la zona lumbar y sin bloquear rodillas al subir.',
+    '0577': 'Hombros atrás y abajo, codos a ~45° del torso. Empuja firme y controla 2–3 seg al volver.',
+    '0198': 'Lleva la barra hacia la parte alta del pecho sacando pecho, sin columpiar la espalda.',
+    '0861': 'Pecho erguido, jala llevando los codos hacia las costillas y aprieta escápulas 1 seg.',
+    '1350': 'Apoya el pecho en el pad, hombros relajados abajo y controla el retorno sin tirones.',
+    '0203': 'Jala la cuerda hacia tu frente separando las manos al final; ideal para salud de hombros.',
+    '0599': 'Ajusta el rodillo sobre los tobillos; flexiona suave hasta abajo y sube sin golpear las placas.',
+    '0585': 'Sube controlado hasta casi extender y baja despacio; evita pesos bruscos si la rodilla avisa.',
+    '0603': 'Mantén el abdomen firme, empuja arriba sin arquear la espalda baja.',
+    '0334': 'Sube hasta la altura de los hombros con codos ligeramente flexionados, sin balanceo.',
+    '0200': 'Codos pegados al cuerpo; abre la cuerda abajo y vuelve despacio hasta 90°.',
+    '0868': 'Codos quietos a los lados, sube apretando bíceps y baja controlado.',
+    '0276': 'Espalda baja pegada al suelo todo el tiempo; extiende lento exhalando por la boca.',
+    '2259': 'Ritmo constante donde puedas hablar frases cortas; inclinación moderada sin agarrarte fuerte.',
+    '0798': 'Cadencia cómoda y fluida, resistencia media para cuidar rodillas y sumar gasto.',
+    '2141': 'Paso largo y fluido sin rebotar; mantén el torso erguido.',
+  };
+  return tips[id] ?? 'Ejecuta con control (2 seg al subir, 3 seg al bajar) y respira fluido en cada repetición.';
+}
+
+export function getAlternativeExercisesFor(
+  currentId: string,
+  memories: MemoryItem[],
+  excludeIds: string[] = []
+): PlannedExerciseDraft[] {
+  const careFlags = detectCareFlags(memories, '');
+  const cur = SMARTFIT_POOL.find((c) => c.id === currentId);
+  const blocked = new Set([currentId, ...excludeIds]);
+
+  const safe = SMARTFIT_POOL.filter(
+    (c) =>
+      Boolean(EXIDX[c.id]) &&
+      !blocked.has(c.id) &&
+      !c.jointTags.some((tag) => careFlags.has(tag))
+  );
+
+  const sameArea = cur ? safe.filter((c) => c.area === cur.area) : [];
+  const other = safe.filter((c) => !cur || c.area !== cur.area);
+  const picks = [...sameArea, ...other].slice(0, 3);
+
+  return picks.map((c) => ({
+    id: c.id,
+    name: c.esName,
+    sets: c.sets,
+    ...(c.sec ? { sec: c.sec } : { reps: c.reps ?? 12 }),
+    weight: c.weight,
+  }));
+}
+
 export function getSmartFitExercisePoolSummary(): string {
   return SMARTFIT_POOL.filter((c) => Boolean(EXIDX[c.id]))
     .map((c) => {

@@ -1,8 +1,7 @@
-name: Build openGym-Forja Android APK
+name: Build Forja Aliado One-Time Android Shell APK
 
 on:
   push:
-    branches: [main]
     tags: ['v*']
   workflow_dispatch:
 
@@ -12,7 +11,7 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
     steps:
       - name: Checkout openGym-Forja
         uses: actions/checkout@v4
@@ -43,11 +42,13 @@ jobs:
           npm run typecheck
           npx vitest run src/forja/forja.test.js src/components/TabBar.test.jsx src/App.no-tabs.test.js src/views/Home.modules.test.jsx
 
-      - name: Build mobile bundle with 6,554 real MP4 animations & cap sync
+      - name: Build lightweight shell assets & sync Capacitor Android
         working-directory: frontend
-        run: npm run build:mobile
+        run: |
+          VITE_MOBILE=1 npx vite build
+          npx cap sync android
 
-      - name: Assemble openGym-Forja Android Release APK (fdroidRelease — Health Connect + Internet + 6,554 MP4)
+      - name: Assemble lightweight signed-ready Release APK (Health Connect + Native HTTP + Live Updates)
         working-directory: frontend/android
         run: |
           chmod +x gradlew
@@ -69,8 +70,8 @@ jobs:
             -keypass "forja-opengym-release-key" \
             -alias "forja" \
             -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=openGym Forja, OU=Personal, O=Forja, L=Bogota, S=Cundinamarca, C=CO"
-          APK_NAME="openGym-Forja-${SAFE_TAG}.apk"
+            -dname "CN=Forja Aliado, OU=Personal, O=Forja, L=Bogota, S=Cundinamarca, C=CO"
+          APK_NAME="Forja-Aliado-${SAFE_TAG}.apk"
           "$BT/apksigner" sign \
             --ks /tmp/forja-release.jks \
             --ks-pass "pass:forja-opengym-release-key" \
@@ -100,23 +101,13 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          name: "openGym Forja ${{ github.ref_name }}"
+          name: "Forja Aliado ${{ github.ref_name }} (APK Liviano 1 sola vez)"
           generate_release_notes: false
           body: |
-            ## openGym Forja ${{ github.ref_name }} (Fork personal no comercial de openGym · AGPL v3.0)
+            ## Forja Aliado ${{ github.ref_name }} — APK Liviano Instalado 1 Sola Vez
 
-            Basado 100% en **openGym** (`DuarteSantos8/openGym`), conservando intactas todas sus **6.554 animaciones reales de ejercicios (MP4 180px)**, stills WebP, mapa anatómico `BodyMap`, traducción al español, progresión de cargas y sincronización con **Android Health Connect**, más el módulo integrado de **Forja**:
-
-            - **Nutrición Colombiana offline (TCAC ICBF + D1/Ara):** macros, combos en 1 toque, menú semanal y lista de mercado D1/Ara.
-            - **TDEE Adaptativo + Proteína ajustada (ABW):** cálculo seguro para pérdida sostenible de peso y sincronizado con el peso corporal de openGym.
-            - **Coach Aliado IA (Gemini BYOK gratis):** memoria transparente de 3 capas (largo plazo, temporal con vencimiento y seguimiento de molestias), registro por voz/foto y *Preview Cards* con confirmación y deshacer.
-            - **Rutina SmartFit Principiante (Lu · Mi · Vi):** 3 días con máquinas reales y animaciones MP4 nativas de openGym listas en el calendario.
-
-            ### Instalación en Android
-            1. Descarga **`${{ steps.apk.outputs.apk_name }}`** (${{ steps.apk.outputs.apk_size_mb }} MB).
-            2. Ábrelo en tu celular y permite **"Instalar apps desconocidas"** si Android lo pide.
-            3. Al abrirlo por primera vez, toca **"Usar en este dispositivo"** -> **"Configurar mi plan y SmartFit"** (1 minuto).
-
-            *Licencia: GNU AGPL v3.0. Medios de ejercicios 180px sin modificar bajo términos no comerciales documentados en `NOTICE.md` y `catalogue/media/NOTICE.md`.*
+            - **Ultra-liviano (~${{ steps.apk.outputs.apk_size_mb }} MB en vez de 210 MB):** incluye el motor nativo de **Android Health Connect** (báscula inteligente, reloj, pasos del celular), **CapacitorHttp** nativo (adiós `Failed to fetch` en Gemini), teclado blindado y carga la interfaz en vivo desde `https://wicho1981.github.io/openGym-forja/` con las **6.554 animaciones MP4 y stills reales de openGym**.
+            - **Actualizaciones instantáneas:** de aquí en adelante cada mejora o cambio de interfaz aparece al instante al abrir la app — **no vuelves a descargar APKs de GitHub**.
+            - **Nueva experiencia de 3 pantallas:** **HOY** (Readiness + Báscula/Reloj/Celular/Comida opcional + Rutina del día), **ENTRENAR** (1 ejercicio a la vez con animación MP4 grande + Swap por molestia) y **MI CEREBRO** (Sensores + Memoria + Clave Gemini).
           files: |
             ${{ steps.apk.outputs.apk_path }}
