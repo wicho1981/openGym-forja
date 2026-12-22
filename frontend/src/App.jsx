@@ -376,16 +376,18 @@ function Shell() {
     document.body.classList.toggle('no-tabbar', inWorkout)
     return () => document.body.classList.remove('no-tabbar')
   }, [inWorkout])
-  // Auto-enter local Spanish mode on first launch so user lands straight on HOY without server pairing screens
+  // Auto-enter local Spanish mode on first launch and skip old openGym permSteps/tutorials
   useEffect(() => {
-    if (!needsMobileOnboarding) return
     const st = useStore.getState()
-    if (typeof st.chooseLocalMode === 'function') {
+    if (needsMobileOnboarding && typeof st.chooseLocalMode === 'function') {
       void Promise.resolve(st.chooseLocalMode()).then(() => {
         useStore.getState().update(s => { s.lang = 'es'; s.langAuto = false })
+        useStore.getState().finishPermSteps?.()
       })
+    } else if (permSteps) {
+      st.finishPermSteps?.()
     }
-  }, [needsMobileOnboarding])
+  }, [needsMobileOnboarding, permSteps])
 
   const inForjaMode = ['/hoy', '/entrenar', '/cerebro', '/nutrition'].includes(loc.pathname)
   useEffect(() => {
@@ -398,20 +400,13 @@ function Shell() {
   const noTabs = inWorkout || inForjaMode || loc.pathname === '/coach' || loc.pathname === '/forja-coach' || needsMobileOnboarding || permSteps
 
   const authed = user || isGuest
-  // The first setup is through (sign-in or "Use on this device", and the phone's permission
-  // steps): "Want a 1-minute tour?" once, on a profile with nothing logged yet, or "Finish the
-  // tour?" once after one was closed halfway (lib/tour.js). In the first idle moment after the
-  // screen settles (lib/tour-offer.js): never over a sheet, a dialog or a workout, never right
-  // after a tap, and only once the copy is the account's own.
   const tour = useTour()
   const setupDone = authed && ready && !needsMobileOnboarding && !permSteps
-  // Google Play: the one-time offer of sharper animations, once set up and not mid-workout.
-  useAnimOffer(setupDone && !inWorkout && !inForjaMode)
-  // A tapped NFC sticker (components/Nfc.jsx): one that opened the app waits for the setup.
+  // Disable legacy openGym tutorial/tour & animation pack offers so they never collide with Forja
+  useAnimOffer(false)
   useNfcTagLinks(setupDone)
-  // A friend's routine link (components/RoutineShare.jsx): the same wait for the setup.
   useRoutineLinks(setupDone)
-  useTourOffer(setupDone && !inForjaMode, loadTour)
+  useTourOffer(false, loadTour)
   // The boot screen in index.html covers the start; it goes once there is something to show.
   useEffect(() => { if (ready || authed) hideBoot() }, [ready, authed])
   if (!ready && !authed) return (

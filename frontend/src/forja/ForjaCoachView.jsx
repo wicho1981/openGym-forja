@@ -189,8 +189,8 @@ export default function ForjaCoachView() {
           </div>
           <input className="input" type="password" value={keyDraft} onChange={(e) => setKeyDraft(e.target.value)} placeholder="AIza..." />
           <div className="fj-grid2" style={{ marginTop: 8 }}>
-            <input className="input" value={coachModelDraft} onChange={(e) => setCoachModelDraft(e.target.value)} placeholder="gemini-2.5-flash" style={{ fontSize: 12.5 }} />
-            <input className="input" value={fastModelDraft} onChange={(e) => setFastModelDraft(e.target.value)} placeholder="gemini-2.5-flash-lite" style={{ fontSize: 12.5 }} />
+            <input className="input" value={coachModelDraft} onChange={(e) => setCoachModelDraft(e.target.value)} placeholder="gemini-3.8-flash" style={{ fontSize: 12.5 }} />
+            <input className="input" value={fastModelDraft} onChange={(e) => setFastModelDraft(e.target.value)} placeholder="gemini-3.5-flash-lite" style={{ fontSize: 12.5 }} />
           </div>
           <div style={{ marginTop: 8 }}>
             <Button
@@ -199,8 +199,8 @@ export default function ForjaCoachView() {
               onClick={() => {
                 updateAiSettings({
                   geminiApiKey: keyDraft.trim(),
-                  coachModel: coachModelDraft.trim() || 'gemini-2.5-flash',
-                  fastModel: fastModelDraft.trim() || 'gemini-2.5-flash-lite',
+                  coachModel: coachModelDraft.trim() || 'gemini-3.8-flash',
+                  fastModel: fastModelDraft.trim() || 'gemini-3.5-flash-lite',
                 });
                 setPanel('none');
               }}

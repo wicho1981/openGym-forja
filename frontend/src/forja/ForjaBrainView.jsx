@@ -182,10 +182,10 @@ export default function ForjaBrainView() {
             onClick={() => {
               updateAiSettings({
                 geminiApiKey: keyDraft.trim(),
-                coachModel: 'gemini-2.5-flash',
-                fastModel: 'gemini-2.5-flash-lite',
+                coachModel: 'gemini-3.8-flash',
+                fastModel: 'gemini-3.5-flash-lite',
               });
-              useUI.getState().toast('Clave Gemini guardada (gemini-2.5-flash)');
+              useUI.getState().toast('Clave Gemini guardada (gemini-3.8-flash)');
             }}
           >
             Guardar

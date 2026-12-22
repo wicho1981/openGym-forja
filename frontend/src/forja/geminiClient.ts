@@ -17,12 +17,12 @@ export interface AiResponse {
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 
-const STALE_MODELS = new Set(['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-1.5-flash', 'gemini-1.5-pro']);
+const STALE_MODELS = new Set(['gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-1.5-pro']);
 
 export function normalizeGeminiModel(model: string | undefined, tier: 'coach' | 'fast' = 'coach'): string {
   const clean = (model ?? '').trim();
   if (!clean || STALE_MODELS.has(clean)) {
-    return tier === 'fast' ? 'gemini-2.5-flash-lite' : 'gemini-2.5-flash';
+    return tier === 'fast' ? 'gemini-3.5-flash-lite' : 'gemini-3.8-flash';
   }
   return clean;
 }
@@ -177,8 +177,8 @@ export async function generateGeminiContent(
   const primary = normalizeGeminiModel(tier === 'fast' ? settings.fastModel : settings.coachModel, tier);
   const fallbacks =
     tier === 'fast'
-      ? [primary, 'gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash']
-      : [primary, 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+      ? [primary, 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-flash']
+      : [primary, 'gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
   const uniqueModels = Array.from(new Set(fallbacks.filter(Boolean)));
   const contents = buildSanitizedGeminiContents(input);
 

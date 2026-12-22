@@ -143,8 +143,8 @@ function loadSyncInitial(): PersistedForjaData {
     profile,
     aiSettings: {
       geminiApiKey: '',
-      coachModel: 'gemini-2.5-flash',
-      fastModel: 'gemini-2.5-flash-lite',
+      coachModel: 'gemini-3.8-flash',
+      fastModel: 'gemini-3.5-flash-lite',
     },
     meals: [],
     weeklyMenu: buildStarterColombianMenu({

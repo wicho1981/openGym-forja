@@ -165,8 +165,8 @@ describe('Forja Nutrition, SmartFit Real-Animation IDs & Memory', () => {
   });
 
   it('sanitizes Gemini turn history (drops leading model welcome & duplicate user turns) and upgrades stale model names', () => {
-    expect(normalizeGeminiModel('gemini-3.8-flash', 'coach')).toBe('gemini-2.5-flash');
-    expect(normalizeGeminiModel('gemini-3.5-flash-lite', 'fast')).toBe('gemini-2.5-flash-lite');
+    expect(normalizeGeminiModel('gemini-2.0-flash', 'coach')).toBe('gemini-3.8-flash');
+    expect(normalizeGeminiModel('gemini-2.0-flash', 'fast')).toBe('gemini-3.5-flash-lite');
 
     const contents = buildSanitizedGeminiContents({
       systemInstruction: 'sys',
