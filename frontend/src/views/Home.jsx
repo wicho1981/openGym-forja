@@ -42,7 +42,7 @@ import { ChallengesCard } from '../components/Challenges.jsx'
 import { MeasurementsCard } from '../components/MeasurementsCard.jsx'
 import { isOn } from '../lib/modules.js'
 import { Arranged, CustomizeLink } from '../components/PageLayout.jsx'
-import { ForjaHomeSection } from '../forja/ForjaWidgets.jsx'
+import { ForjaAssistantTopCard, ForjaHomeSection } from '../forja/ForjaWidgets.jsx'
 
 // Home = what to do now + a quick glance. Deep charts & history live in Stats.
 export default function Home() {
@@ -173,6 +173,7 @@ export default function Home() {
       </div>
     </div>
     <TrainerNotice />
+    <ForjaAssistantTopCard />
 
     <div className="card">
       {/* A running programme (lib/programmes.js) wrote this week's plan: where it stands, one tap from its screen. */}

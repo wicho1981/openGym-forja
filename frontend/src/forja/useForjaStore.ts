@@ -677,6 +677,53 @@ export const useForjaStore = create<ForjaState>((set, get) => ({
       useUI.getState().toast('Guardado en tu memoria transparente');
     } else if (card.type === 'load_smartfit_routines') {
       get().installSmartFitRoutinesInOpenGym();
+    } else if (card.type === 'build_day_routine') {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const rawEx = Array.isArray(card.payload.exercises)
+        ? (card.payload.exercises as Array<{
+            id: string;
+            sets: number;
+            reps?: number;
+            sec?: number;
+            weight: number;
+          }>)
+        : [];
+      const routineId = `aliado_day_${Date.now().toString(36)}`;
+      const routineName = String(card.payload.routineName || card.title || 'Hoy · Rutina Aliado');
+      const emoji = String(card.payload.emoji || 'machine');
+
+      useStore.getState().update((s: Record<string, unknown>) => {
+        const dayPlan =
+          typeof s.dayPlan === 'object' && s.dayPlan !== null
+            ? { ...(s.dayPlan as Record<string, unknown>) }
+            : {};
+        previousSnapshot = {
+          createdRoutineId: routineId,
+          prevDayPlanValue: dayPlan[todayIso] ?? null,
+          todayIso,
+        };
+        const existing = Array.isArray(s.routines)
+          ? (s.routines as Array<{ id: string; name?: string }>)
+          : [];
+        const kept = existing.filter((r) => !String(r.name ?? '').startsWith('Hoy · '));
+        s.routines = [
+          {
+            id: routineId,
+            name: routineName,
+            emoji,
+            ex: rawEx.map((e) => ({
+              id: e.id,
+              sets: e.sets,
+              ...(e.sec ? { sec: e.sec } : { reps: e.reps ?? 12 }),
+              weight: e.weight ?? 0,
+            })),
+          },
+          ...kept,
+        ];
+        dayPlan[todayIso] = routineId;
+        s.dayPlan = dayPlan;
+      });
+      useUI.getState().toast(`"${routineName}" lista para hoy en openGym`);
     }
 
     set((s) => ({
@@ -730,6 +777,26 @@ export const useForjaStore = create<ForjaState>((set, get) => ({
     } else if (card.type === 'save_memory' && typeof card.previousSnapshot.createdMemoryId === 'string') {
       const memId = card.previousSnapshot.createdMemoryId;
       set((s) => ({ memories: s.memories.filter((m) => m.id !== memId) }));
+    } else if (
+      card.type === 'build_day_routine' &&
+      typeof card.previousSnapshot.createdRoutineId === 'string'
+    ) {
+      const rid = card.previousSnapshot.createdRoutineId;
+      const iso = String(card.previousSnapshot.todayIso || new Date().toISOString().slice(0, 10));
+      const prevVal = card.previousSnapshot.prevDayPlanValue;
+      useStore.getState().update((s: Record<string, unknown>) => {
+        if (Array.isArray(s.routines)) {
+          s.routines = (s.routines as Array<{ id: string }>).filter((r) => r.id !== rid);
+        }
+        const dayPlan =
+          typeof s.dayPlan === 'object' && s.dayPlan !== null
+            ? { ...(s.dayPlan as Record<string, unknown>) }
+            : {};
+        if (prevVal === null || prevVal === undefined) delete dayPlan[iso];
+        else dayPlan[iso] = prevVal;
+        s.dayPlan = dayPlan;
+      });
+      useUI.getState().toast('Rutina de hoy revertida');
     }
 
     set((s) => ({

@@ -9,6 +9,8 @@ import {
   VoiceNoteRecorder,
 } from './mediaCapture.ts';
 import Icon from '../components/Icon.jsx';
+import { Thumb } from '../components/Media.jsx';
+import { startOrPreview } from '../components/StartSheets.jsx';
 import { Button } from '../components/ui.jsx';
 import './forja.css';
 
@@ -369,11 +371,20 @@ export default function ForjaCoachView() {
 }
 
 function CoachPreviewCard({ card, onConfirm, onReject, onUndo }) {
+  const exercises =
+    card.type === 'build_day_routine' && Array.isArray(card.payload?.exercises)
+      ? card.payload.exercises
+      : null;
+  const builtRoutineId =
+    card.type === 'build_day_routine' && typeof card.previousSnapshot?.createdRoutineId === 'string'
+      ? card.previousSnapshot.createdRoutineId
+      : null;
+
   return (
     <div className="fj-preview-card">
       <div className="row between" style={{ gap: 8 }}>
         <span className="small" style={{ color: 'var(--acc-ink)', fontWeight: 700, textTransform: 'uppercase' }}>
-          Vista Previa · Forja
+          {card.type === 'build_day_routine' ? 'Rutina de Hoy · Aliado' : 'Vista Previa · Forja'}
         </span>
         {card.status !== 'pending' && (
           <span className="tag" style={{ fontSize: 11 }}>
@@ -384,12 +395,42 @@ function CoachPreviewCard({ card, onConfirm, onReject, onUndo }) {
       <div style={{ fontWeight: 700, fontSize: 14, marginTop: 4 }}>{card.title}</div>
       <div className="small" style={{ color: 'var(--acc-ink)', marginTop: 2 }}>{card.summary}</div>
 
-      {card.diffLines.length > 0 && (
-        <div className="small" style={{ marginTop: 8, padding: '8px 10px', borderRadius: 10, background: 'var(--surface-2)', lineHeight: 1.45 }}>
-          {card.diffLines.map((line, i) => (
-            <div key={i}>• {line}</div>
+      {exercises && exercises.length > 0 ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
+          {exercises.map((ex, i) => (
+            <div
+              key={`${ex.id}_${i}`}
+              className="row"
+              style={{
+                gap: 8,
+                padding: '6px 8px',
+                borderRadius: 10,
+                background: 'var(--surface-2)',
+                alignItems: 'center',
+              }}
+            >
+              <Thumb id={ex.id} size={38} />
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div className="small" style={{ fontWeight: 600, lineHeight: 1.25 }}>
+                  {ex.name}
+                </div>
+                <div className="small dim">
+                  {ex.sec
+                    ? `${Math.round(ex.sec / 60)} min`
+                    : `${ex.sets}×${ex.reps ?? 12}${ex.weight ? ` · ${ex.weight} kg` : ''}`}
+                </div>
+              </div>
+            </div>
           ))}
         </div>
+      ) : (
+        card.diffLines.length > 0 && (
+          <div className="small" style={{ marginTop: 8, padding: '8px 10px', borderRadius: 10, background: 'var(--surface-2)', lineHeight: 1.45 }}>
+            {card.diffLines.map((line, i) => (
+              <div key={i}>• {line}</div>
+            ))}
+          </div>
+        )
       )}
 
       {card.rationale && <div className="small muted" style={{ marginTop: 6, lineHeight: 1.4 }}>{card.rationale}</div>}
@@ -412,7 +453,7 @@ function CoachPreviewCard({ card, onConfirm, onReject, onUndo }) {
       {card.status === 'pending' && (
         <div className="fj-grid2" style={{ marginTop: 10 }}>
           <Button size="sm" variant="primary" icon="check" onClick={onConfirm}>
-            Confirmar
+            {card.type === 'build_day_routine' ? 'Poner para hoy' : 'Confirmar'}
           </Button>
           <Button size="sm" onClick={onReject}>
             No ahora
@@ -420,11 +461,18 @@ function CoachPreviewCard({ card, onConfirm, onReject, onUndo }) {
         </div>
       )}
 
-      {card.status === 'confirmed' && card.previousSnapshot && (
-        <div style={{ marginTop: 8, display: 'flex', justifyContent: 'flex-end' }}>
-          <Button size="sm" variant="ghost" icon="undo" onClick={onUndo}>
-            Deshacer cambio
-          </Button>
+      {card.status === 'confirmed' && (
+        <div style={{ marginTop: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          {builtRoutineId ? (
+            <Button size="sm" variant="primary" icon="play" onClick={() => startOrPreview([builtRoutineId])}>
+              Empezar entreno
+            </Button>
+          ) : <span />}
+          {card.previousSnapshot && (
+            <Button size="sm" variant="ghost" icon="undo" onClick={onUndo}>
+              Deshacer
+            </Button>
+          )}
         </div>
       )}
     </div>

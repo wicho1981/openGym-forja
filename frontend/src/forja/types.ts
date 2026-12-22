@@ -156,7 +156,18 @@ export type PreviewActionType =
   | 'update_nutrition_targets'
   | 'save_memory'
   | 'update_weekly_menu'
-  | 'load_smartfit_routines';
+  | 'load_smartfit_routines'
+  | 'build_day_routine';
+
+export interface PlannedExerciseDraft {
+  id: string;
+  name: string;
+  sets: number;
+  reps?: number;
+  sec?: number;
+  weight: number;
+  reason?: string;
+}
 
 export interface PreviewCard {
   id: string;

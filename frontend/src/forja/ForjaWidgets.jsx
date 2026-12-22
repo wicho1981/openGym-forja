@@ -161,6 +161,89 @@ export function DraftGramsField({ grams, onCommit }) {
   );
 }
 
+export function ForjaAssistantTopCard() {
+  const nav = useNavigate();
+  const profile = useForjaStore((s) => s.profile);
+  const memories = useForjaStore((s) => s.memories);
+  const sendCoachMessage = useForjaStore((s) => s.sendCoachMessage);
+  const workouts = useStore((s) => s.S.workouts || []);
+
+  const activeMemories = memories.filter((m) => m.active);
+  const careMem = activeMemories.find((m) => m.category === 'lesion_molestia');
+  const lastWorkout = workouts[0];
+
+  const askAssistant = (prompt) => {
+    nav('/forja-coach');
+    void sendCoachMessage({ text: prompt });
+  };
+
+  return (
+    <div
+      className="card"
+      style={{
+        border: '1px solid var(--acc-line)',
+        background: 'color-mix(in srgb, var(--acc) 7%, var(--surface))',
+      }}
+    >
+      <div className="row between" style={{ gap: 8, alignItems: 'flex-start' }}>
+        <div style={{ minWidth: 0 }}>
+          <div className="row" style={{ gap: 6 }}>
+            <Icon name="sparkles" style={{ color: 'var(--acc-ink)', flexShrink: 0 }} />
+            <span style={{ fontWeight: 700, fontSize: 15 }}>
+              Asistente Aliado · ¿Qué entrenamos hoy?
+            </span>
+          </div>
+          <div className="small muted" style={{ marginTop: 3, lineHeight: 1.35 }}>
+            {careMem
+              ? `Cuidando: ${careMem.content}`
+              : lastWorkout?.name
+                ? `Último entreno: ${lastWorkout.name} · ${activeMemories.length} recuerdos activos`
+                : `Te armo la rutina de hoy en ${profile.gymName || 'SmartFit'} según tu tiempo y cómo te sientes.`}
+          </div>
+        </div>
+        <Button size="sm" variant="tinted" style={{ whiteSpace: 'nowrap', flexShrink: 0 }} onClick={() => nav('/forja-coach')}>
+          Chat
+        </Button>
+      </div>
+
+      <div className="fj-scroll-row" style={{ marginTop: 10 }}>
+        <button
+          type="button"
+          className="fj-pill on"
+          style={{ flexShrink: 0 }}
+          onClick={() => askAssistant('Ármame la rutina de hoy según lo que sabes de mí y mi último entreno.')}
+        >
+          ⚡ Ármame la rutina de hoy
+        </button>
+        <button
+          type="button"
+          className="fj-pill"
+          style={{ flexShrink: 0 }}
+          onClick={() => askAssistant('Solo tengo 30 minutos hoy, ármame una rutina rápida y segura.')}
+        >
+          ⏱️ Tengo 30 min
+        </button>
+        <button
+          type="button"
+          className="fj-pill"
+          style={{ flexShrink: 0 }}
+          onClick={() => askAssistant('Hoy me siento cansado o con molestia articular, ármame una sesión suave segura.')}
+        >
+          🩹 Sesión suave / molestia
+        </button>
+        <button
+          type="button"
+          className="fj-pill"
+          style={{ flexShrink: 0 }}
+          onClick={() => askAssistant('¿Qué me recomiendas comer hoy para cuadrar mis macros y proteína?')}
+        >
+          🍽️ ¿Qué como hoy?
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function ForjaHomeSection() {
   const nav = useNavigate();
   const profile = useForjaStore((s) => s.profile);
