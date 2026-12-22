@@ -42,6 +42,7 @@ import { ChallengesCard } from '../components/Challenges.jsx'
 import { MeasurementsCard } from '../components/MeasurementsCard.jsx'
 import { isOn } from '../lib/modules.js'
 import { Arranged, CustomizeLink } from '../components/PageLayout.jsx'
+import { ForjaHomeSection } from '../forja/ForjaWidgets.jsx'
 
 // Home = what to do now + a quick glance. Deep charts & history live in Stats.
 export default function Home() {
@@ -161,8 +162,15 @@ export default function Home() {
   return <div className="narrow">
     <div className="hdr">
       <SeasonDeco spot="header-bats" />
-      <div><h1>{user ? t('Hi {0}', user.name) : 'openGym'}</h1><div className="sub">{today.toLocaleDateString(dateLocale(), { weekday: 'long', day: 'numeric', month: 'long' })}</div></div>
-      <button className="iconbtn" data-tour="settings-gear" onClick={() => nav('/settings')} aria-label={trouble ? t('Settings') + ', ' + t('Connection problem') : t('Settings')}><Icon name="gear" />{trouble && <span className="tab-dot" aria-hidden="true" />}</button>
+      <div style={{ minWidth: 0 }}>
+        <h1 style={{ fontSize: 'clamp(21px, 5.6vw, 28px)', whiteSpace: 'nowrap' }}>{user ? t('Hi {0}', user.name) : 'openGym Forja'}</h1>
+        <div className="sub">{today.toLocaleDateString(dateLocale(), { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+      </div>
+      <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+        <button className="iconbtn" onClick={() => nav('/nutrition')} aria-label="Nutrición" title="Nutrición y calorías"><Icon name="flame" style={{ color: 'var(--acc-ink)' }} /></button>
+        <button className="iconbtn" onClick={() => nav('/forja-coach')} aria-label="Coach Aliado IA" title="Coach Aliado IA"><Icon name="sparkles" style={{ color: 'var(--acc-ink)' }} /></button>
+        <button className="iconbtn" data-tour="settings-gear" onClick={() => nav('/settings')} aria-label={trouble ? t('Settings') + ', ' + t('Connection problem') : t('Settings')}><Icon name="gear" />{trouble && <span className="tab-dot" aria-hidden="true" />}</button>
+      </div>
     </div>
     <TrainerNotice />
 
@@ -259,6 +267,8 @@ export default function Home() {
       </div>}
       <SeasonDeco spot="home-hero" />
     </div>
+
+    <ForjaHomeSection />
 
     {/* Christmas (lib/seasonal.js): the advent calendar's card, 1 to 24 December, from the theme's chunk. */}
     <SeasonDeco spot="home-advent" />

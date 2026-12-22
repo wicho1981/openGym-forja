@@ -1,0 +1,752 @@
+import { create } from 'zustand';
+import type {
+  CoachMessage,
+  DetectedPattern,
+  ForjaAiSettings,
+  ForjaProfile,
+  GoalType,
+  MealEntry,
+  MemoryCategory,
+  MemoryItem,
+  MemoryLayer,
+  Sex,
+  WeeklyMenuPlan,
+  WeightSample,
+} from './types.ts';
+import { calculateMacroTargets, computeAdaptiveTdee } from './nutritionEngine.ts';
+import { COLOMBIAN_FOODS_CATALOG } from './foodsColombia.ts';
+import { createMemoryItem, reconcileMemories } from './memoryManager.ts';
+import { buildSmartFitOpenGymRoutines, buildStarterColombianMenu } from './smartfitStarter.ts';
+import { runForjaCoachTurn } from './coachService.ts';
+import { useStore } from '../store/useStore.js';
+import { logWeighIn } from '../lib/bodyweight.js';
+import { MOBILE, readJsonFile, writeJsonFile } from '../lib/mobile.js';
+import { useUI } from '../store/useUI.js';
+
+const STORAGE_KEY = 'forja_opengym_v1';
+const NATIVE_FILE = 'forja-nutrition.json';
+
+interface PersistedForjaData {
+  profile: ForjaProfile;
+  aiSettings: ForjaAiSettings;
+  meals: MealEntry[];
+  weeklyMenu: WeeklyMenuPlan;
+  memories: MemoryItem[];
+  chatMessages: CoachMessage[];
+}
+
+function defaultProfile(): ForjaProfile {
+  const targets = calculateMacroTargets({
+    weightKg: 150,
+    heightCm: 178,
+    age: 35,
+    sex: 'male',
+    goal: 'lose',
+    weeklyRatePct: -0.65,
+    avgDailySteps: 4500,
+    trainingDaysPerWeek: 3,
+  });
+
+  return {
+    name: 'Atleta',
+    age: 35,
+    sex: 'male',
+    heightCm: 178,
+    startWeightKg: 150,
+    currentWeightKg: 150,
+    goalWeightKg: 95,
+    goal: 'lose',
+    weeklyRatePct: -0.65,
+    avgDailySteps: 4500,
+    trainingDaysPerWeek: 3,
+    gymName: 'SmartFit',
+    currentTdeeKcal: targets.estimatedTdeeKcal,
+    targetKcal: targets.targetKcal,
+    targetProteinG: targets.proteinG,
+    targetCarbsG: targets.carbsG,
+    targetFatG: targets.fatG,
+    targetFiberG: targets.fiberG,
+    proteinPerMealG: targets.proteinPerMealG,
+    referenceWeightKg: targets.referenceWeightKg,
+    trainingDayExtraCarbsG: targets.trainingDayExtraCarbsG,
+    configured: false,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function defaultWelcomeMessages(): CoachMessage[] {
+  return [
+    {
+      id: 'welcome_forja_opengym',
+      role: 'assistant',
+      content:
+        '¡Hola! Soy **Coach Aliado** dentro de **openGym Forja**.\n\n' +
+        'Conecto tus **entrenamientos y animaciones reales de openGym** con tu **nutrición colombiana (TCAC + D1/Ara)** y tu **TDEE adaptativo**.\n\n' +
+        '• Escríbeme, mándame nota de voz o foto de tu plato.\n' +
+        '• Todos los cambios importantes aparecen como **Tarjeta de Vista Previa** para que tú confirmes o deshagas.\n' +
+        '• Toca el botón de llave arriba para pegar tu **Gemini API Key gratuita**.',
+      createdAt: new Date().toISOString(),
+    },
+  ];
+}
+
+function loadSyncInitial(): PersistedForjaData {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null;
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<PersistedForjaData>;
+      const profile = { ...defaultProfile(), ...(parsed.profile ?? {}) };
+      const weekStart = new Date().toISOString().slice(0, 10);
+      return {
+        profile,
+        aiSettings: {
+          geminiApiKey: parsed.aiSettings?.geminiApiKey ?? '',
+          coachModel: parsed.aiSettings?.coachModel || 'gemini-3.8-flash',
+          fastModel: parsed.aiSettings?.fastModel || 'gemini-3.5-flash-lite',
+        },
+        meals: Array.isArray(parsed.meals) ? parsed.meals : [],
+        weeklyMenu:
+          parsed.weeklyMenu ??
+          buildStarterColombianMenu({
+            targetKcal: profile.targetKcal,
+            targetProteinG: profile.targetProteinG,
+            weekStartDate: weekStart,
+          }),
+        memories: Array.isArray(parsed.memories) ? parsed.memories : [],
+        chatMessages:
+          Array.isArray(parsed.chatMessages) && parsed.chatMessages.length > 0
+            ? parsed.chatMessages
+            : defaultWelcomeMessages(),
+      };
+    }
+  } catch {
+    // fallback to defaults
+  }
+
+  const profile = defaultProfile();
+  return {
+    profile,
+    aiSettings: {
+      geminiApiKey: '',
+      coachModel: 'gemini-3.8-flash',
+      fastModel: 'gemini-3.5-flash-lite',
+    },
+    meals: [],
+    weeklyMenu: buildStarterColombianMenu({
+      targetKcal: profile.targetKcal,
+      targetProteinG: profile.targetProteinG,
+      weekStartDate: new Date().toISOString().slice(0, 10),
+    }),
+    memories: [
+      createMemoryItem({
+        layer: 'semantic',
+        category: 'equipo_gym',
+        content: 'Entrena en SmartFit Colombia; priorizar máquinas guiadas, poleas y cardio bajo impacto.',
+      }),
+    ],
+    chatMessages: defaultWelcomeMessages(),
+  };
+}
+
+function persistForja(data: PersistedForjaData) {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+  if (MOBILE) {
+    void writeJsonFile(NATIVE_FILE, data);
+  }
+}
+
+/** Pulls real weight history directly from openGym's live store (single source of truth). */
+export function getOpenGymWeights(fallbackWeightKg: number): WeightSample[] {
+  const S = useStore.getState().S as {
+    bodyweight?: Array<{ d?: string; w?: number }>;
+  };
+  const list = Array.isArray(S?.bodyweight)
+    ? S.bodyweight
+        .filter((b) => typeof b?.d === 'string' && typeof b?.w === 'number' && b.w > 20)
+        .map((b) => ({ date: b.d!, weightKg: b.w! }))
+    : [];
+  if (list.length === 0) {
+    return [{ date: new Date().toISOString().slice(0, 10), weightKg: fallbackWeightKg }];
+  }
+  return list;
+}
+
+export function computeForjaPatterns(meals: MealEntry[], profile: ForjaProfile): DetectedPattern[] {
+  const patterns: DetectedPattern[] = [];
+  const S = useStore.getState().S as { workouts?: Array<{ d?: string; name?: string }> };
+  const workouts = Array.isArray(S?.workouts) ? S.workouts : [];
+
+  const byDay = new Map<string, { kcal: number; prot: number }>();
+  for (const m of meals) {
+    const cur = byDay.get(m.date) ?? { kcal: 0, prot: 0 };
+    cur.kcal += m.kcal;
+    cur.prot += m.proteinG;
+    byDay.set(m.date, cur);
+  }
+  const days = Array.from(byDay.values()).filter((d) => d.kcal >= 600);
+  if (days.length >= 4) {
+    const avgProt = Math.round(days.reduce((a, d) => a + d.prot, 0) / days.length);
+    const pct = Math.round((avgProt / Math.max(1, profile.targetProteinG)) * 100);
+    patterns.push({
+      id: 'pat_prot',
+      title: pct >= 85 ? 'Excelente adherencia proteica' : 'Proteína por debajo de meta',
+      description: `Promedio de ${avgProt} g/día (${pct}% de tu meta de ${profile.targetProteinG} g) en los últimos ${days.length} días registrados.`,
+      severity: pct >= 85 ? 'positive' : 'warning',
+      metricTag: `${avgProt} g/día`,
+    });
+  }
+  if (workouts.length >= 2) {
+    patterns.push({
+      id: 'pat_train',
+      title: 'Constancia en openGym',
+      description: `Llevas ${workouts.length} entrenamientos registrados en openGym conectados con tu cálculo nutricional.`,
+      severity: 'positive',
+      metricTag: `${workouts.length} sesiones`,
+    });
+  }
+  return patterns;
+}
+
+interface ForjaState extends PersistedForjaData {
+  hydratedNative: boolean;
+  coachThinking: boolean;
+  injuryFollowUps: MemoryItem[];
+  hydrateNative: () => Promise<void>;
+  saveProfileSetup: (input: {
+    name: string;
+    age: number;
+    sex: Sex;
+    heightCm: number;
+    weightKg: number;
+    goalWeightKg: number;
+    goal: GoalType;
+    trainingDaysPerWeek: number;
+    gymName: string;
+    careZonesNote: string;
+    foodLikesNote: string;
+    geminiApiKey: string;
+    installSmartFitRoutines: boolean;
+  }) => void;
+  installSmartFitRoutinesInOpenGym: () => void;
+  addMeals: (entries: Omit<MealEntry, 'id' | 'createdAt'>[]) => void;
+  deleteMeal: (id: string) => void;
+  repeatYesterdayMeals: (targetDate: string) => void;
+  toggleShoppingItem: (itemId: string) => void;
+  regenerateMenu: () => void;
+  logWeightToOpenGym: (weightKg: number) => void;
+  updateAiSettings: (patch: Partial<ForjaAiSettings>) => void;
+  addMemory: (params: {
+    layer: MemoryLayer;
+    category: MemoryCategory;
+    content: string;
+    expiresInDays?: number | null;
+  }) => void;
+  toggleMemoryActive: (id: string) => void;
+  deleteMemory: (id: string) => void;
+  markInjuryFollowedUp: (id: string, resolved: boolean) => void;
+  sendCoachMessage: (params: {
+    text: string;
+    image?: { base64: string; mimeType: string; previewUrl: string };
+    audio?: { base64: string; mimeType: string; durationSec: number };
+    isWeeklyReview?: boolean;
+  }) => Promise<void>;
+  confirmPreviewCard: (messageId: string, cardId: string) => void;
+  rejectPreviewCard: (messageId: string, cardId: string) => void;
+  undoPreviewCard: (messageId: string, cardId: string) => void;
+}
+
+const initial = loadSyncInitial();
+
+function snapshot(s: ForjaState): PersistedForjaData {
+  return {
+    profile: s.profile,
+    aiSettings: s.aiSettings,
+    meals: s.meals,
+    weeklyMenu: s.weeklyMenu,
+    memories: s.memories,
+    chatMessages: s.chatMessages,
+  };
+}
+
+export const useForjaStore = create<ForjaState>((set, get) => ({
+  ...initial,
+  hydratedNative: false,
+  coachThinking: false,
+  injuryFollowUps: reconcileMemories(initial.memories).injuryFollowUps,
+
+  hydrateNative: async () => {
+    if (get().hydratedNative || !MOBILE) return;
+    const disk = (await readJsonFile(NATIVE_FILE)) as Partial<PersistedForjaData> | null;
+    if (disk && disk.profile) {
+      const reconciled = reconcileMemories(
+        Array.isArray(disk.memories) ? disk.memories : get().memories
+      );
+      set((s) => ({
+        profile: { ...s.profile, ...disk.profile },
+        aiSettings: { ...s.aiSettings, ...(disk.aiSettings ?? {}) },
+        meals: Array.isArray(disk.meals) ? disk.meals : s.meals,
+        weeklyMenu: disk.weeklyMenu ?? s.weeklyMenu,
+        memories: reconciled.updated,
+        injuryFollowUps: reconciled.injuryFollowUps,
+        chatMessages:
+          Array.isArray(disk.chatMessages) && disk.chatMessages.length > 0
+            ? disk.chatMessages
+            : s.chatMessages,
+        hydratedNative: true,
+      }));
+      return;
+    }
+    set({ hydratedNative: true });
+  },
+
+  saveProfileSetup: (input) => {
+    const targets = calculateMacroTargets({
+      weightKg: input.weightKg,
+      heightCm: input.heightCm,
+      age: input.age,
+      sex: input.sex,
+      goal: input.goal,
+      weeklyRatePct: input.goal === 'lose' ? -0.65 : input.goal === 'gain' ? 0.25 : 0,
+      avgDailySteps: 4500,
+      trainingDaysPerWeek: input.trainingDaysPerWeek,
+    });
+
+    const profile: ForjaProfile = {
+      name: input.name.trim() || 'Atleta',
+      age: input.age,
+      sex: input.sex,
+      heightCm: input.heightCm,
+      startWeightKg: input.weightKg,
+      currentWeightKg: input.weightKg,
+      goalWeightKg: input.goalWeightKg,
+      goal: input.goal,
+      weeklyRatePct: input.goal === 'lose' ? -0.65 : input.goal === 'gain' ? 0.25 : 0,
+      avgDailySteps: 4500,
+      trainingDaysPerWeek: input.trainingDaysPerWeek,
+      gymName: input.gymName.trim() || 'SmartFit',
+      currentTdeeKcal: targets.estimatedTdeeKcal,
+      targetKcal: targets.targetKcal,
+      targetProteinG: targets.proteinG,
+      targetCarbsG: targets.carbsG,
+      targetFatG: targets.fatG,
+      targetFiberG: targets.fiberG,
+      proteinPerMealG: targets.proteinPerMealG,
+      referenceWeightKg: targets.referenceWeightKg,
+      trainingDayExtraCarbsG: targets.trainingDayExtraCarbsG,
+      configured: true,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const nextMemories = [...get().memories];
+    if (input.careZonesNote.trim()) {
+      nextMemories.unshift(
+        createMemoryItem({
+          layer: 'semantic',
+          category: 'lesion_molestia',
+          content: input.careZonesNote.trim(),
+        })
+      );
+    }
+    if (input.foodLikesNote.trim()) {
+      nextMemories.unshift(
+        createMemoryItem({
+          layer: 'semantic',
+          category: 'preferencia_comida',
+          content: `Alimentos favoritos: ${input.foodLikesNote.trim()}`,
+        })
+      );
+    }
+
+    const weeklyMenu = buildStarterColombianMenu({
+      targetKcal: profile.targetKcal,
+      targetProteinG: profile.targetProteinG,
+      weekStartDate: new Date().toISOString().slice(0, 10),
+    });
+
+    const aiSettings = {
+      ...get().aiSettings,
+      ...(input.geminiApiKey.trim() ? { geminiApiKey: input.geminiApiKey.trim() } : {}),
+    };
+
+    // Sync weight & goal weight directly into openGym's store (single source of truth!)
+    useStore.getState().update((s: Record<string, unknown>) => {
+      logWeighIn(s, input.weightKg);
+      s.targetW = input.goalWeightKg;
+      s.lang = 'es';
+      s.langAuto = false;
+    });
+
+    if (input.installSmartFitRoutines) {
+      get().installSmartFitRoutinesInOpenGym();
+    }
+
+    set({ profile, aiSettings, weeklyMenu, memories: nextMemories });
+    persistForja(snapshot(get()));
+    useUI.getState().toast('Plan Forja calibrado y sincronizado con openGym');
+  },
+
+  installSmartFitRoutinesInOpenGym: () => {
+    const smartfit = buildSmartFitOpenGymRoutines();
+    useStore.getState().update((s: Record<string, unknown>) => {
+      const existing = Array.isArray(s.routines) ? (s.routines as Array<{ name?: string; id: string }>) : [];
+      const removedIds = new Set(
+        existing.filter((r) => String(r.name ?? '').startsWith('SmartFit ')).map((r) => r.id)
+      );
+      const kept = existing.filter((r) => !removedIds.has(r.id));
+      const newRoutines = smartfit.map((r) => ({
+        id: r.id,
+        name: r.name,
+        emoji: r.emoji,
+        ex: r.ex,
+      }));
+      s.routines = [...newRoutines, ...kept];
+      const rawWeek =
+        typeof s.week === 'object' && s.week !== null ? { ...(s.week as Record<string, unknown>) } : {};
+      const nextWeek: Record<number, string[]> = {};
+      for (const [k, v] of Object.entries(rawWeek)) {
+        const list = (Array.isArray(v) ? v : v ? [v] : [])
+          .map((id) => String(id))
+          .filter((id) => !removedIds.has(id));
+        if (list.length > 0) nextWeek[Number(k)] = list;
+      }
+      for (const r of smartfit) {
+        nextWeek[r.weekday] = [r.id];
+      }
+      s.week = nextWeek;
+      s.scheduleMode = 'week';
+    });
+    useUI.getState().toast('Rutina SmartFit (Lu · Mi · Vi con animaciones MP4) cargada en Plan');
+  },
+
+  addMeals: (entries) => {
+    const now = new Date().toISOString();
+    const created: MealEntry[] = entries.map((e, i) => ({
+      ...e,
+      id: `meal_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 5)}`,
+      createdAt: now,
+    }));
+    set((s) => ({ meals: [...created, ...s.meals] }));
+    persistForja(snapshot(get()));
+    const kcal = Math.round(created.reduce((a, m) => a + m.kcal, 0));
+    useUI.getState().toast(`Registrado (+${kcal} kcal)`);
+  },
+
+  deleteMeal: (id) => {
+    set((s) => ({ meals: s.meals.filter((m) => m.id !== id) }));
+    persistForja(snapshot(get()));
+  },
+
+  repeatYesterdayMeals: (targetDate) => {
+    const d = new Date(`${targetDate}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - 1);
+    const yesterday = d.toISOString().slice(0, 10);
+    const prev = get().meals.filter((m) => m.date === yesterday);
+    if (prev.length === 0) {
+      useUI.getState().toast('No hay comidas registradas ayer para repetir');
+      return;
+    }
+    get().addMeals(
+      prev.map(({ id: _id, createdAt: _c, ...rest }) => ({
+        ...rest,
+        date: targetDate,
+      }))
+    );
+  },
+
+  toggleShoppingItem: (itemId) => {
+    set((s) => ({
+      weeklyMenu: {
+        ...s.weeklyMenu,
+        shoppingList: s.weeklyMenu.shoppingList.map((i) =>
+          i.id === itemId ? { ...i, checked: !i.checked } : i
+        ),
+      },
+    }));
+    persistForja(snapshot(get()));
+  },
+
+  regenerateMenu: () => {
+    const p = get().profile;
+    const weeklyMenu = buildStarterColombianMenu({
+      targetKcal: p.targetKcal,
+      targetProteinG: p.targetProteinG,
+      weekStartDate: new Date().toISOString().slice(0, 10),
+    });
+    set({ weeklyMenu });
+    persistForja(snapshot(get()));
+    useUI.getState().toast('Menú semanal colombiano actualizado a tus macros');
+  },
+
+  logWeightToOpenGym: (weightKg) => {
+    if (!Number.isFinite(weightKg) || weightKg < 30 || weightKg > 350) return;
+    useStore.getState().update((s: Record<string, unknown>) => {
+      logWeighIn(s, weightKg);
+    });
+    set((s) => ({
+      profile: {
+        ...s.profile,
+        currentWeightKg: weightKg,
+        updatedAt: new Date().toISOString(),
+      },
+    }));
+    persistForja(snapshot(get()));
+    useUI.getState().toast(`Peso ${weightKg} kg guardado en openGym`);
+  },
+
+  updateAiSettings: (patch) => {
+    set((s) => ({ aiSettings: { ...s.aiSettings, ...patch } }));
+    persistForja(snapshot(get()));
+    useUI.getState().toast('Ajustes de IA guardados localmente');
+  },
+
+  addMemory: (params) => {
+    const item = createMemoryItem(params);
+    set((s) => ({ memories: [item, ...s.memories] }));
+    persistForja(snapshot(get()));
+  },
+
+  toggleMemoryActive: (id) => {
+    set((s) => ({
+      memories: s.memories.map((m) =>
+        m.id === id ? { ...m, active: !m.active, updatedAt: new Date().toISOString() } : m
+      ),
+    }));
+    persistForja(snapshot(get()));
+  },
+
+  deleteMemory: (id) => {
+    set((s) => ({ memories: s.memories.filter((m) => m.id !== id) }));
+    persistForja(snapshot(get()));
+  },
+
+  markInjuryFollowedUp: (id, resolved) => {
+    const nextExpiry = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
+    set((s) => ({
+      memories: s.memories.map((m) =>
+        m.id === id
+          ? {
+              ...m,
+              active: !resolved,
+              followedUp: true,
+              expiresAt: resolved ? m.expiresAt : nextExpiry,
+              updatedAt: new Date().toISOString(),
+            }
+          : m
+      ),
+      injuryFollowUps: s.injuryFollowUps.filter((m) => m.id !== id),
+    }));
+    persistForja(snapshot(get()));
+  },
+
+  sendCoachMessage: async ({ text, image, audio, isWeeklyReview }) => {
+    const state = get();
+    const userMsg: CoachMessage = {
+      id: `msg_u_${Date.now()}`,
+      role: 'user',
+      content:
+        text.trim() ||
+        (isWeeklyReview
+          ? 'Haz mi Revisión Semanal completa.'
+          : audio
+            ? `🎙️ Nota de voz (${audio.durationSec}s)`
+            : '📷 Foto enviada al Coach'),
+      attachmentPreview: image?.previewUrl,
+      createdAt: new Date().toISOString(),
+    };
+
+    set((s) => ({
+      chatMessages: [...s.chatMessages, userMsg],
+      coachThinking: true,
+    }));
+
+    try {
+      const S = useStore.getState().S as {
+        workouts?: Array<{ d?: string; name?: string; vol?: number }>;
+        routines?: Array<{ name?: string; ex?: unknown[] }>;
+      };
+      const recentWorkouts = (Array.isArray(S?.workouts) ? S.workouts : [])
+        .slice(-6)
+        .map((w) => `${w.d ?? ''}: ${w.name ?? 'Sesión'} (vol ${Math.round(w.vol ?? 0)} kg)`)
+        .join('; ') || 'Aún sin entrenamientos completados';
+      const routinesSummary = (Array.isArray(S?.routines) ? S.routines : [])
+        .map((r) => `${r.name ?? 'Rutina'} (${Array.isArray(r.ex) ? r.ex.length : 0} ej.)`)
+        .join(', ') || 'Sin rutinas aún';
+
+      const weights = getOpenGymWeights(state.profile.currentWeightKg);
+      const patterns = computeForjaPatterns(state.meals, state.profile);
+
+      const res = await runForjaCoachTurn({
+        settings: state.aiSettings,
+        profile: state.profile,
+        meals: state.meals,
+        weights,
+        memories: state.memories,
+        patterns,
+        recentWorkoutsSummary: recentWorkouts,
+        routinesSummary,
+        history: state.chatMessages,
+        userText: text,
+        image: image ? { base64: image.base64, mimeType: image.mimeType } : undefined,
+        audio: audio ? { base64: audio.base64, mimeType: audio.mimeType } : undefined,
+        isWeeklyReview,
+      });
+
+      const assistantMsg: CoachMessage = {
+        id: `msg_a_${Date.now()}`,
+        role: 'assistant',
+        content: res.reply,
+        previewCards: res.previewCards,
+        createdAt: new Date().toISOString(),
+      };
+      set((s) => ({
+        chatMessages: [...s.chatMessages, assistantMsg],
+        coachThinking: false,
+      }));
+      persistForja(snapshot(get()));
+    } catch (err) {
+      const errMsg: CoachMessage = {
+        id: `msg_e_${Date.now()}`,
+        role: 'assistant',
+        content: `No pude conectar con Gemini: ${err instanceof Error ? err.message : String(err)}`,
+        createdAt: new Date().toISOString(),
+      };
+      set((s) => ({
+        chatMessages: [...s.chatMessages, errMsg],
+        coachThinking: false,
+      }));
+      persistForja(snapshot(get()));
+    }
+  },
+
+  confirmPreviewCard: (messageId, cardId) => {
+    const msg = get().chatMessages.find((m) => m.id === messageId);
+    const card = msg?.previewCards?.find((c) => c.id === cardId);
+    if (!card || card.status !== 'pending') return;
+
+    let previousSnapshot: Record<string, unknown> = {};
+
+    if (card.type === 'update_nutrition_targets') {
+      const p = get().profile;
+      previousSnapshot = {
+        targetKcal: p.targetKcal,
+        currentTdeeKcal: p.currentTdeeKcal,
+        targetProteinG: p.targetProteinG,
+        targetCarbsG: p.targetCarbsG,
+        targetFatG: p.targetFatG,
+      };
+      const newKcal = Number(card.payload.targetKcal) || p.targetKcal;
+      const newTdee = Number(card.payload.tdeeKcal) || p.currentTdeeKcal;
+      const recomputed = calculateMacroTargets({
+        weightKg: p.currentWeightKg,
+        heightCm: p.heightCm,
+        age: p.age,
+        sex: p.sex,
+        goal: p.goal,
+        weeklyRatePct: p.weeklyRatePct,
+        avgDailySteps: p.avgDailySteps,
+        trainingDaysPerWeek: p.trainingDaysPerWeek,
+        overrideTdeeKcal: newTdee,
+      });
+      set((s) => ({
+        profile: {
+          ...s.profile,
+          currentTdeeKcal: newTdee,
+          targetKcal: newKcal,
+          targetProteinG: recomputed.proteinG,
+          targetCarbsG: Math.max(80, Math.round((newKcal - recomputed.proteinG * 4 - recomputed.fatG * 9) / 4)),
+          targetFatG: recomputed.fatG,
+          updatedAt: new Date().toISOString(),
+        },
+      }));
+      useUI.getState().toast(`Meta actualizada a ${newKcal} kcal/día`);
+    } else if (card.type === 'save_memory') {
+      const mem = createMemoryItem({
+        layer: (card.payload.layer as MemoryLayer) || 'episodic_temp',
+        category: (card.payload.category as MemoryCategory) || 'horario_rutina',
+        content: String(card.payload.content || card.summary),
+        expiresInDays: typeof card.payload.expiresInDays === 'number' ? card.payload.expiresInDays : 7,
+      });
+      previousSnapshot = { createdMemoryId: mem.id };
+      set((s) => ({ memories: [mem, ...s.memories] }));
+      useUI.getState().toast('Guardado en tu memoria transparente');
+    } else if (card.type === 'load_smartfit_routines') {
+      get().installSmartFitRoutinesInOpenGym();
+    }
+
+    set((s) => ({
+      chatMessages: s.chatMessages.map((m) =>
+        m.id !== messageId
+          ? m
+          : {
+              ...m,
+              previewCards: m.previewCards?.map((c) =>
+                c.id === cardId ? { ...c, status: 'confirmed', previousSnapshot } : c
+              ),
+            }
+      ),
+    }));
+    persistForja(snapshot(get()));
+  },
+
+  rejectPreviewCard: (messageId, cardId) => {
+    set((s) => ({
+      chatMessages: s.chatMessages.map((m) =>
+        m.id !== messageId
+          ? m
+          : {
+              ...m,
+              previewCards: m.previewCards?.map((c) =>
+                c.id === cardId ? { ...c, status: 'rejected' } : c
+              ),
+            }
+      ),
+    }));
+    persistForja(snapshot(get()));
+  },
+
+  undoPreviewCard: (messageId, cardId) => {
+    const msg = get().chatMessages.find((m) => m.id === messageId);
+    const card = msg?.previewCards?.find((c) => c.id === cardId);
+    if (!card || card.status !== 'confirmed' || !card.previousSnapshot) return;
+
+    if (card.type === 'update_nutrition_targets') {
+      const snap = card.previousSnapshot;
+      set((s) => ({
+        profile: {
+          ...s.profile,
+          targetKcal: Number(snap.targetKcal) || s.profile.targetKcal,
+          currentTdeeKcal: Number(snap.currentTdeeKcal) || s.profile.currentTdeeKcal,
+          targetProteinG: Number(snap.targetProteinG) || s.profile.targetProteinG,
+          targetCarbsG: Number(snap.targetCarbsG) || s.profile.targetCarbsG,
+          targetFatG: Number(snap.targetFatG) || s.profile.targetFatG,
+        },
+      }));
+    } else if (card.type === 'save_memory' && typeof card.previousSnapshot.createdMemoryId === 'string') {
+      const memId = card.previousSnapshot.createdMemoryId;
+      set((s) => ({ memories: s.memories.filter((m) => m.id !== memId) }));
+    }
+
+    set((s) => ({
+      chatMessages: s.chatMessages.map((m) =>
+        m.id !== messageId
+          ? m
+          : {
+              ...m,
+              previewCards: m.previewCards?.map((c) =>
+                c.id === cardId ? { ...c, status: 'undone' } : c
+              ),
+            }
+      ),
+    }));
+    persistForja(snapshot(get()));
+    useUI.getState().toast('Cambio revertido');
+  },
+}));
+
+export { COLOMBIAN_FOODS_CATALOG, computeAdaptiveTdee };
