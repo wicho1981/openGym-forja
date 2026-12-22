@@ -47,21 +47,41 @@ jobs:
         working-directory: frontend
         run: npm run build:mobile
 
-      - name: Assemble openGym-Forja Android APK (fdroidDebug — Health Connect + Internet + 6,554 MP4)
+      - name: Assemble openGym-Forja Android Release APK (fdroidRelease — Health Connect + Internet + 6,554 MP4)
         working-directory: frontend/android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon :app:assembleFdroidDebug
+          ./gradlew --no-daemon :app:assembleFdroidRelease
 
-      - name: Prepare release APK
+      - name: Zipalign, sign (v1+v2+v3), and verify Release APK
         id: apk
         run: |
           mkdir -p release-apk
           TAG="${GITHUB_REF_NAME:-main}"
           SAFE_TAG="${TAG//\//-}"
-          APK_SRC=$(ls frontend/android/app/build/outputs/apk/fdroid/debug/*.apk | head -n 1)
+          UNSIGNED_APK=$(ls frontend/android/app/build/outputs/apk/fdroid/release/*.apk | head -n 1)
+          BT=$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/* | sort -V | tail -n 1)
+          echo "Using build-tools: $BT"
+          "$BT/zipalign" -f -p 4 "$UNSIGNED_APK" /tmp/aligned.apk
+          keytool -genkeypair -v \
+            -keystore /tmp/forja-release.jks \
+            -storepass "forja-opengym-release-key" \
+            -keypass "forja-opengym-release-key" \
+            -alias "forja" \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=openGym Forja, OU=Personal, O=Forja, L=Bogota, S=Cundinamarca, C=CO"
           APK_NAME="openGym-Forja-${SAFE_TAG}.apk"
-          cp "$APK_SRC" "release-apk/${APK_NAME}"
+          "$BT/apksigner" sign \
+            --ks /tmp/forja-release.jks \
+            --ks-pass "pass:forja-opengym-release-key" \
+            --ks-key-alias "forja" \
+            --key-pass "pass:forja-opengym-release-key" \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out "release-apk/${APK_NAME}" \
+            /tmp/aligned.apk
+          "$BT/apksigner" verify --verbose --print-certs "release-apk/${APK_NAME}"
           SIZE_MB=$(du -m "release-apk/${APK_NAME}" | cut -f1)
           echo "apk_path=release-apk/${APK_NAME}" >> "$GITHUB_OUTPUT"
           echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"

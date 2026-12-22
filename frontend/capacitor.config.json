@@ -1,6 +1,6 @@
 {
-  "appId": "ch.duartesantos.opengym",
-  "appName": "openGym",
+  "appId": "com.forja.opengym",
+  "appName": "openGym Forja",
   "webDir": "dist",
   "backgroundColor": "#0c0e12",
   "android": {
