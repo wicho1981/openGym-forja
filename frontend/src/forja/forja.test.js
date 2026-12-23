@@ -206,14 +206,19 @@ describe('Forja Nutrition, SmartFit Real-Animation IDs & Memory', () => {
     expect(low.suggestedIntensity).toBe('suave');
   });
 
-  it('every exercise in Cristian Week 1 5-day plan maps to a real openGym MP4 and WebP file', async () => {
+  it('every exercise in Cristian Week 1 5-day plan is a guided machine/cable/cardio with real openGym MP4 and WebP files', async () => {
     const { CRISTIAN_WEEK1_PLAN, getAllCristianExerciseIds } = await import('./athlete/cristianPlan.ts');
     expect(CRISTIAN_WEEK1_PLAN.length).toBe(5);
     const ids = getAllCristianExerciseIds();
-    expect(ids.length).toBeGreaterThanOrEqual(12);
+    expect(ids.length).toBeGreaterThanOrEqual(14);
     const mediaRoot = resolve(process.cwd(), '../catalogue/media');
     for (const id of ids) {
-      expect(EXIDX[id], `Missing Cristian exercise ${id} in EXIDX`).toBeTruthy();
+      const ex = EXIDX[id];
+      expect(ex, `Missing Cristian exercise ${id} in EXIDX`).toBeTruthy();
+      expect(ex.eq, `Exercise ${id} (${ex.n}) must not be dumbbell/barbell`).not.toMatch(/dumbbell|barbell/i);
+      if (ex.tg !== 'cardiovascular system') {
+        expect(ex.eq, `Strength exercise ${id} (${ex.n}) must be guided machine/cable`).not.toMatch(/body weight/i);
+      }
       expect(existsSync(resolve(mediaRoot, 'clip', `${id}.mp4`)), `Missing MP4 for ${id}`).toBe(true);
       expect(existsSync(resolve(mediaRoot, 'still', `${id}.webp`)), `Missing WebP for ${id}`).toBe(true);
     }

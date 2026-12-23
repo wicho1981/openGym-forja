@@ -37,7 +37,7 @@ import { useUI } from '../store/useUI.js';
 
 const STORAGE_KEY = 'forja_opengym_v1';
 const NATIVE_FILE = 'forja-nutrition.json';
-const CURRENT_COACH_VERSION = 'cristian_w1';
+const CURRENT_COACH_VERSION = 'cristian_w1_machines';
 
 export interface StoredTodayPlan {
   date: string;
@@ -91,18 +91,18 @@ function defaultCristianMemories(): MemoryItem[] {
   return [
     createMemoryItem({
       layer: 'semantic',
-      category: 'lesion_molestia',
-      content: 'Cuidar rodillas (carga normal por 150 kg): cero saltos, pies altos en prensa y curl femoral primero.',
+      category: 'equipo_gym',
+      content: 'Prefiere 100% máquinas guiadas y poleas en SmartFit (cero peso libre inestable y cero ejercicios en el suelo: más seguro y mejor estímulo/fatiga).',
     }),
     createMemoryItem({
       layer: 'semantic',
-      category: 'equipo_gym',
-      content: 'Entrena 5 días/sem en SmartFit; priorizar máquinas guiadas, poleas y cardio de bajo impacto.',
+      category: 'lesion_molestia',
+      content: 'Cuidar rodillas (150 kg): cero saltos/trote, Curl Femoral + Abducción de cadera antes de Prensa 45° con pies altos.',
     }),
     createMemoryItem({
       layer: 'semantic',
       category: 'preferencia_comida',
-      content: 'Sistema real: desayuno 3 huevos + arepa de tela; almuerzo proteína + papa criolla + pepino/verduras Ara; cena lo que haya en casa con apoyo de proteína.',
+      content: 'Sistema real: desayuno 3 huevos + arepa de tela; almuerzo proteína + papa criolla + pepino/verduras Ara; cena lo que haya en casa con escudo proteico.',
     }),
   ];
 }

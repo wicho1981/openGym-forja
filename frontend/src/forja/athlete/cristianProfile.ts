@@ -37,19 +37,19 @@ export const CRISTIAN_PROFILE_DEFAULTS = {
 
 export const CRISTIAN_WEEK_BRIEF: CristianCoachBrief = {
   weekNumber: 1,
-  weekTitle: 'Semana 1 · Base Inteligente y Rodillas Blindadas',
-  updatedAt: '2026-12-22',
+  weekTitle: 'Semana 1 · 100% Máquinas Guiadas y Rodillas Blindadas',
+  updatedAt: '2026-12-23',
   greetingNote:
-    'Cristian, arrancamos en serio pero con cabeza: tienes 25 años y vas 5 días, eso es una ventaja enorme. Esta primera semana nos enfocamos en dominar las máquinas guiadas, cuidar tus rodillas y perfeccionar tu sistema real de comida sin pelearte con lo que cocinan en casa.',
+    'Cristian, ya actualicé todo tu plan a 100% máquinas guiadas y poleas (cero mancuernas sueltas y cero ejercicios en el suelo) con biomecánica para recomposición corporal: bajar grasa y construir músculo firme al mismo tiempo mientras blindamos tus rodillas.',
   weeklyFocus: [
-    '5 sesiones estructuradas: solo 2 días tocan pierna (con curl femoral primero para lubricar rodillas) y 3 días blindan tren superior + cardio sin impacto.',
-    'Meta diaria sostenible: ~2.550 kcal y 180 g de proteína (sin pasar hambre).',
-    'Al terminar cada entreno marca Suave / Justo / Pesado y el domingo me mandas tu reporte para subirte cargas en Semana 2.',
+    '100% máquinas guiadas SmartFit: máxima estabilidad = mayor reclutamiento de fibras y cero desgaste innecesario en articulaciones.',
+    'Tempo físico 2-1-3 (baja en 3 seg) parando 1–2 reps antes del fallo (RIR 1–2) + 2.550 kcal y 180 g de proteína diaria.',
+    'Al terminar cada sesión marca Suave / Justo / Pesado y el domingo me pasas tu reporte para subirte placas en Semana 2.',
   ],
   kneeProtocolNote:
-    'Protocolo rodillas: cero saltos, cero trote de impacto. En Prensa 45° coloca los pies arriba en la plataforma y baja solo hasta donde tu rodilla se sienta 100% firme y sin molestia.',
+    'Física de rodillas: cero saltos y cero trote (~780 kg en rótula). En Martes arrancamos con Curl Femoral + Abducción de Cadera para lubricar y estabilizar la rótula antes de Prensa 45° con pies altos.',
   nutritionRuleNote:
-    'Tu desayuno (3 huevos + arepa de tela) y tu almuerzo (proteína + papa criolla + pepino/verduras Ara) ya son una base brutal. El truco ganador: agrega un snack proteico en la tarde y un apoyo de proteína en la cena de casa.',
+    'Tu desayuno (3 huevos + arepa de tela) y almuerzo (proteína + papa criolla + pepino/verduras Ara) son una base brutal. Súmale el Escudo Proteico en la tarde y cena tranquilo lo que haya en casa.',
 };
 
 export interface CristianQuickMeal {

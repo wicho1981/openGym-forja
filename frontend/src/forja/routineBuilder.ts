@@ -1,5 +1,6 @@
 import { EXIDX } from '../lib/exercises.ts';
 import type { ForjaProfile, MemoryItem, PlannedExerciseDraft } from './types.ts';
+import { MACHINE_PHYSICS_TIPS } from './athlete/cristianScience.ts';
 
 type FocusArea = 'push' | 'pull' | 'legs' | 'full_body' | 'recovery_cardio';
 type JointTag = 'knee_load' | 'shoulder_overhead' | 'lower_back_load';
@@ -17,62 +18,50 @@ interface CuratedCandidate {
 
 /**
  * 100% verified openGym catalogue IDs with real 180px MP4 animations, WebP stills,
- * and joint-friendly SmartFit machine/cable/cardio coverage.
+ * and 100% guided SmartFit machines, cables, and low-impact cardio (zero free weights or floor).
  */
 const SMARTFIT_POOL: CuratedCandidate[] = [
-  // Chest / Push
+  // Chest / Push (100% guided machines)
   { id: '0577', esName: 'Press de pecho en máquina', area: 'chest', sets: 3, reps: 12, weight: 25, jointTags: [] },
-  { id: '0314', esName: 'Press inclinado con mancuernas', area: 'chest', sets: 3, reps: 12, weight: 10, jointTags: ['shoulder_overhead'] },
   { id: '0596', esName: 'Aperturas pec deck en máquina', area: 'chest', sets: 3, reps: 12, weight: 20, jointTags: [] },
 
-  // Back / Pull
+  // Back / Pull (100% guided machines & cables)
   { id: '0198', esName: 'Jalón al pecho en polea', area: 'back', sets: 3, reps: 12, weight: 30, jointTags: [] },
+  { id: '1350', esName: 'Remo sentado en máquina (pecho apoyado)', area: 'back', sets: 3, reps: 12, weight: 25, jointTags: [] },
   { id: '0861', esName: 'Remo sentado en polea', area: 'back', sets: 3, reps: 12, weight: 30, jointTags: [] },
-  { id: '1350', esName: 'Remo sentado en máquina', area: 'back', sets: 3, reps: 12, weight: 30, jointTags: [] },
-  { id: '0203', esName: 'Remo posterior polea cuerda (Face pull)', area: 'back', sets: 3, reps: 15, weight: 15, jointTags: [] },
+  { id: '0203', esName: 'Face pull en polea con cuerda', area: 'back', sets: 3, reps: 15, weight: 15, jointTags: [] },
 
-  // Shoulders
-  { id: '0603', esName: 'Press de hombros en máquina', area: 'shoulders', sets: 3, reps: 12, weight: 20, jointTags: ['shoulder_overhead'] },
-  { id: '0334', esName: 'Elevaciones laterales con mancuernas', area: 'shoulders', sets: 3, reps: 12, weight: 6, jointTags: [] },
+  // Shoulders (100% guided machines)
+  { id: '0603', esName: 'Press de hombros en máquina', area: 'shoulders', sets: 3, reps: 12, weight: 15, jointTags: ['shoulder_overhead'] },
+  { id: '0584', esName: 'Elevaciones laterales en máquina', area: 'shoulders', sets: 3, reps: 12, weight: 10, jointTags: [] },
 
-  // Arms
+  // Arms (100% guided machines & cables)
   { id: '0200', esName: 'Extensión de tríceps en polea con cuerda', area: 'arms', sets: 3, reps: 12, weight: 15, jointTags: [] },
+  { id: '0607', esName: 'Extensión de tríceps en máquina sentado', area: 'arms', sets: 3, reps: 12, weight: 15, jointTags: [] },
+  { id: '0592', esName: 'Curl de bíceps en máquina (Predicador)', area: 'arms', sets: 3, reps: 12, weight: 15, jointTags: [] },
   { id: '0868', esName: 'Curl de bíceps en polea', area: 'arms', sets: 3, reps: 12, weight: 15, jointTags: [] },
 
-  // Legs
-  { id: '0739', esName: 'Prensa de piernas 45°', area: 'legs_quad', sets: 3, reps: 12, weight: 40, jointTags: ['knee_load'] },
-  { id: '0585', esName: 'Extensión de piernas en máquina', area: 'legs_quad', sets: 3, reps: 12, weight: 25, jointTags: ['knee_load'] },
+  // Legs & Hip Knee-Shield (100% guided machines)
   { id: '0599', esName: 'Curl femoral sentado en máquina', area: 'legs_ham', sets: 3, reps: 12, weight: 25, jointTags: [] },
+  { id: '0597', esName: 'Abducción de cadera en máquina sentado', area: 'legs_ham', sets: 3, reps: 15, weight: 25, jointTags: [] },
+  { id: '0598', esName: 'Aducción de cadera en máquina sentado', area: 'legs_ham', sets: 3, reps: 15, weight: 25, jointTags: [] },
+  { id: '0739', esName: 'Prensa de piernas 45° (pies altos)', area: 'legs_quad', sets: 3, reps: 12, weight: 40, jointTags: ['knee_load'] },
+  { id: '0585', esName: 'Extensión de piernas en máquina', area: 'legs_quad', sets: 3, reps: 12, weight: 20, jointTags: ['knee_load'] },
 
-  // Core (safe for ~150kg / back-friendly)
-  { id: '0276', esName: 'Bicho muerto (Dead bug)', area: 'core', sets: 3, reps: 10, weight: 0, jointTags: [] },
+  // Core (100% seated machine — zero floor mats)
+  { id: '0595', esName: 'Abdominales en máquina sentado', area: 'core', sets: 3, reps: 12, weight: 20, jointTags: [] },
 
   // Low-impact Cardio
-  { id: '2259', esName: 'Caminar en cinta inclinada', area: 'cardio', sets: 1, sec: 900, weight: 0, jointTags: [] },
+  { id: '2259', esName: 'Caminata en cinta inclinada', area: 'cardio', sets: 1, sec: 900, weight: 0, jointTags: [] },
   { id: '0798', esName: 'Bicicleta fija bajo impacto', area: 'cardio', sets: 1, sec: 900, weight: 0, jointTags: [] },
-  { id: '2141', esName: 'Caminata en elíptica', area: 'cardio', sets: 1, sec: 900, weight: 0, jointTags: [] },
+  { id: '2141', esName: 'Caminata en elíptica fluida', area: 'cardio', sets: 1, sec: 900, weight: 0, jointTags: [] },
 ];
 
 export function getExerciseTip(id: string): string {
-  const tips: Record<string, string> = {
-    '0739': 'Espalda bien apoyada en el respaldo; baja controlado sin despegar la zona lumbar y sin bloquear rodillas al subir.',
-    '0577': 'Hombros atrás y abajo, codos a ~45° del torso. Empuja firme y controla 2–3 seg al volver.',
-    '0198': 'Lleva la barra hacia la parte alta del pecho sacando pecho, sin columpiar la espalda.',
-    '0861': 'Pecho erguido, jala llevando los codos hacia las costillas y aprieta escápulas 1 seg.',
-    '1350': 'Apoya el pecho en el pad, hombros relajados abajo y controla el retorno sin tirones.',
-    '0203': 'Jala la cuerda hacia tu frente separando las manos al final; ideal para salud de hombros.',
-    '0599': 'Ajusta el rodillo sobre los tobillos; flexiona suave hasta abajo y sube sin golpear las placas.',
-    '0585': 'Sube controlado hasta casi extender y baja despacio; evita pesos bruscos si la rodilla avisa.',
-    '0603': 'Mantén el abdomen firme, empuja arriba sin arquear la espalda baja.',
-    '0334': 'Sube hasta la altura de los hombros con codos ligeramente flexionados, sin balanceo.',
-    '0200': 'Codos pegados al cuerpo; abre la cuerda abajo y vuelve despacio hasta 90°.',
-    '0868': 'Codos quietos a los lados, sube apretando bíceps y baja controlado.',
-    '0276': 'Espalda baja pegada al suelo todo el tiempo; extiende lento exhalando por la boca.',
-    '2259': 'Ritmo constante donde puedas hablar frases cortas; inclinación moderada sin agarrarte fuerte.',
-    '0798': 'Cadencia cómoda y fluida, resistencia media para cuidar rodillas y sumar gasto.',
-    '2141': 'Paso largo y fluido sin rebotar; mantén el torso erguido.',
-  };
-  return tips[id] ?? 'Ejecuta con control (2 seg al subir, 3 seg al bajar) y respira fluido en cada repetición.';
+  return (
+    MACHINE_PHYSICS_TIPS[id] ??
+    'Física: ejecuta con control (sube firme, pausa 1 seg y baja lento en 3 seg) dejando 1–2 reps en reserva.'
+  );
 }
 
 export function getAlternativeExercisesFor(
@@ -247,37 +236,37 @@ export function buildTailoredDayRoutineOffline(params: {
   if (focus === 'recovery_cardio') {
     focusLabel = 'Movilidad + Cardio Suave';
     emoji = 'cardio';
-    chosen = pickByIds(['0276', '0203', '0798', '2259']);
+    chosen = pickByIds(['0595', '0203', '0798', '2259']);
   } else if (focus === 'push') {
     focusLabel = 'Pecho, Hombro y Tríceps';
     emoji = 'arm';
     chosen = pickByIds(
       shortSession
-        ? ['0577', '0334', '0200', '0798']
-        : ['0577', '0596', '0603', '0334', '0200', '0798']
+        ? ['0577', '0584', '0200', '0798']
+        : ['0577', '0596', '0603', '0584', '0200', '0798']
     );
   } else if (focus === 'pull') {
     focusLabel = 'Espalda, Bíceps y Postura';
     emoji = 'back';
     chosen = pickByIds(
       shortSession
-        ? ['0198', '0861', '0868', '0276']
-        : ['0198', '0861', '0203', '0868', '0599', '2259']
+        ? ['0198', '1350', '0592', '0595']
+        : ['0198', '1350', '0203', '0592', '0599', '2259']
     );
   } else if (focus === 'legs') {
     focusLabel = 'Pierna Segura + Core';
     emoji = 'legs';
     chosen = pickByIds(
       shortSession
-        ? ['0739', '0599', '0276', '0798']
-        : ['0739', '0599', '0585', '0276', '2141']
+        ? ['0599', '0597', '0739', '0595']
+        : ['0599', '0597', '0739', '0585', '0595', '2141']
     );
   } else {
-    focusLabel = 'Full Body SmartFit';
+    focusLabel = 'Full Body Máquinas SmartFit';
     emoji = 'machine';
     const baseIds = careFlags.has('knee_load')
-      ? ['0577', '0198', '0861', '0599', '0276', '0798']
-      : ['0739', '0577', '0198', '0599', '0276', '2259'];
+      ? ['0577', '0198', '1350', '0599', '0597', '0595', '0798']
+      : ['0599', '0739', '0577', '0198', '0595', '2259'];
     chosen = pickByIds(shortSession ? baseIds.slice(0, 4) : baseIds);
   }
 

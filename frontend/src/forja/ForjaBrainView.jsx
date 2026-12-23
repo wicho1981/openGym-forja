@@ -19,6 +19,7 @@ import {
   getOfflineMediaStatus,
 } from './athlete/offlineMediaCache.ts';
 import { openCristianMealSheet } from './athlete/CristianMealSheet.jsx';
+import { CRISTIAN_SCIENCE_PILLARS } from './athlete/cristianScience.ts';
 import './forja.css';
 
 export default function ForjaBrainView() {
@@ -45,6 +46,7 @@ export default function ForjaBrainView() {
   const [downloadProgress, setDownloadProgress] = useState({ done: 0, total: 15 });
 
   const [showReportPreview, setShowReportPreview] = useState(false);
+  const [showScience, setShowScience] = useState(false);
 
   const [memContent, setMemContent] = useState('');
   const [memLayer, setMemLayer] = useState('semantic');
@@ -307,6 +309,52 @@ export default function ForjaBrainView() {
             Diario y lista D1/Ara
           </Button>
         </div>
+      </div>
+
+      {/* 3b. Sports Physics & Body Recomposition Science */}
+      <div className="card" style={{ marginBottom: 12 }}>
+        <div className="row between" style={{ gap: 8, alignItems: 'center' }}>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 15 }}>Física y Ciencia de tu Plan</div>
+            <div className="small dim">100% máquinas · rodillas · RIR 1–2 · recomposición</div>
+          </div>
+          <button
+            type="button"
+            className="fj-pill"
+            style={{ fontSize: 11.5, padding: '5px 10px', flexShrink: 0 }}
+            onClick={() => setShowScience((v) => !v)}
+          >
+            {showScience ? 'Ocultar' : 'Ver guía'}
+          </button>
+        </div>
+        {showScience && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
+            {CRISTIAN_SCIENCE_PILLARS.map((p) => (
+              <div
+                key={p.id}
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 13,
+                  background: 'var(--surface-2)',
+                  border: 'var(--hair) solid var(--sep-op)',
+                }}
+              >
+                <div className="row between" style={{ gap: 6, marginBottom: 4 }}>
+                  <div style={{ fontWeight: 700, fontSize: 13.5 }}>{p.title}</div>
+                  <span className="tag acc" style={{ fontSize: 10 }}>
+                    {p.badge}
+                  </span>
+                </div>
+                <div className="small muted" style={{ lineHeight: 1.42 }}>
+                  {p.summary}
+                </div>
+                <div className="small" style={{ marginTop: 5, color: 'var(--acc-ink)', fontWeight: 600 }}>
+                  {p.rule}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* 4. Android Health Connect Sensors */}
