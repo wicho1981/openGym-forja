@@ -22,6 +22,11 @@ import {
   buildTailoredDayRoutineOffline,
   type TailoredDayRoutineResult,
 } from './routineBuilder.ts';
+import { CRISTIAN_PROFILE_DEFAULTS } from './athlete/cristianProfile.ts';
+import {
+  getCristianDayPlan,
+  type PlanMode,
+} from './athlete/cristianPlan.ts';
 import type { ManualDailyCheckin } from './sensorEngine.ts';
 import { normalizeGeminiModel } from './geminiClient.ts';
 import type { PlannedExerciseDraft } from './types.ts';
@@ -32,14 +37,18 @@ import { useUI } from '../store/useUI.js';
 
 const STORAGE_KEY = 'forja_opengym_v1';
 const NATIVE_FILE = 'forja-nutrition.json';
+const CURRENT_COACH_VERSION = 'cristian_w1';
 
 export interface StoredTodayPlan {
   date: string;
+  weekday?: number;
+  mode?: PlanMode;
   routine: TailoredDayRoutineResult;
   routineId?: string;
 }
 
 interface PersistedForjaData {
+  coachPlanVersion?: string;
   profile: ForjaProfile;
   aiSettings: ForjaAiSettings;
   meals: MealEntry[];
@@ -51,56 +60,55 @@ interface PersistedForjaData {
 }
 
 function defaultProfile(): ForjaProfile {
-  const targets = calculateMacroTargets({
-    weightKg: 150,
-    heightCm: 178,
-    age: 35,
-    sex: 'male',
-    goal: 'lose',
-    weeklyRatePct: -0.65,
-    avgDailySteps: 4500,
-    trainingDaysPerWeek: 3,
-  });
-
   return {
-    name: 'Atleta',
-    age: 35,
-    sex: 'male',
-    heightCm: 178,
-    startWeightKg: 150,
-    currentWeightKg: 150,
-    goalWeightKg: 95,
-    goal: 'lose',
-    weeklyRatePct: -0.65,
-    avgDailySteps: 4500,
-    trainingDaysPerWeek: 3,
-    gymName: 'SmartFit',
-    currentTdeeKcal: targets.estimatedTdeeKcal,
-    targetKcal: targets.targetKcal,
-    targetProteinG: targets.proteinG,
-    targetCarbsG: targets.carbsG,
-    targetFatG: targets.fatG,
-    targetFiberG: targets.fiberG,
-    proteinPerMealG: targets.proteinPerMealG,
-    referenceWeightKg: targets.referenceWeightKg,
-    trainingDayExtraCarbsG: targets.trainingDayExtraCarbsG,
-    configured: false,
+    name: CRISTIAN_PROFILE_DEFAULTS.name,
+    age: CRISTIAN_PROFILE_DEFAULTS.age,
+    sex: CRISTIAN_PROFILE_DEFAULTS.sex,
+    heightCm: CRISTIAN_PROFILE_DEFAULTS.heightCm,
+    startWeightKg: CRISTIAN_PROFILE_DEFAULTS.startWeightKg,
+    currentWeightKg: CRISTIAN_PROFILE_DEFAULTS.currentWeightKg,
+    goalWeightKg: CRISTIAN_PROFILE_DEFAULTS.goalWeightKg,
+    goal: CRISTIAN_PROFILE_DEFAULTS.goal,
+    weeklyRatePct: CRISTIAN_PROFILE_DEFAULTS.weeklyRatePct,
+    avgDailySteps: CRISTIAN_PROFILE_DEFAULTS.avgDailySteps,
+    trainingDaysPerWeek: CRISTIAN_PROFILE_DEFAULTS.trainingDaysPerWeek,
+    gymName: CRISTIAN_PROFILE_DEFAULTS.gymName,
+    currentTdeeKcal: CRISTIAN_PROFILE_DEFAULTS.currentTdeeKcal,
+    targetKcal: CRISTIAN_PROFILE_DEFAULTS.targetKcal,
+    targetProteinG: CRISTIAN_PROFILE_DEFAULTS.targetProteinG,
+    targetCarbsG: CRISTIAN_PROFILE_DEFAULTS.targetCarbsG,
+    targetFatG: CRISTIAN_PROFILE_DEFAULTS.targetFatG,
+    targetFiberG: CRISTIAN_PROFILE_DEFAULTS.targetFiberG,
+    proteinPerMealG: CRISTIAN_PROFILE_DEFAULTS.proteinPerMealG,
+    referenceWeightKg: CRISTIAN_PROFILE_DEFAULTS.referenceWeightKg,
+    trainingDayExtraCarbsG: CRISTIAN_PROFILE_DEFAULTS.trainingDayExtraCarbsG,
+    configured: true,
     updatedAt: new Date().toISOString(),
   };
 }
 
-function defaultWelcomeMessages(): CoachMessage[] {
+function defaultCristianMemories(): MemoryItem[] {
   return [
-    {
-      id: 'welcome_forja_opengym',
-      role: 'assistant',
-      content:
-        '¡Hola! Soy **Aliado**, tu asistente personal de gimnasio.\n\n' +
-        'Te armo la **rutina de hoy** según tu báscula, sueño, pasos, historial y recuerdos — con animaciones reales.\n\n' +
-        'Dime cuánto tiempo tienes, si te molesta algo o mándame foto/voz de tu comida si quieres llevarla.',
-      createdAt: new Date().toISOString(),
-    },
+    createMemoryItem({
+      layer: 'semantic',
+      category: 'lesion_molestia',
+      content: 'Cuidar rodillas (carga normal por 150 kg): cero saltos, pies altos en prensa y curl femoral primero.',
+    }),
+    createMemoryItem({
+      layer: 'semantic',
+      category: 'equipo_gym',
+      content: 'Entrena 5 días/sem en SmartFit; priorizar máquinas guiadas, poleas y cardio de bajo impacto.',
+    }),
+    createMemoryItem({
+      layer: 'semantic',
+      category: 'preferencia_comida',
+      content: 'Sistema real: desayuno 3 huevos + arepa de tela; almuerzo proteína + papa criolla + pepino/verduras Ara; cena lo que haya en casa con apoyo de proteína.',
+    }),
   ];
+}
+
+function defaultWelcomeMessages(): CoachMessage[] {
+  return [];
 }
 
 function loadSyncInitial(): PersistedForjaData {
@@ -108,9 +116,18 @@ function loadSyncInitial(): PersistedForjaData {
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null;
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedForjaData>;
-      const profile = { ...defaultProfile(), ...(parsed.profile ?? {}) };
+      const needsCristianMigration =
+        parsed.coachPlanVersion !== CURRENT_COACH_VERSION ||
+        !parsed.profile ||
+        !parsed.profile.name ||
+        parsed.profile.name === 'Atleta' ||
+        !parsed.profile.configured;
+      const profile = needsCristianMigration
+        ? defaultProfile()
+        : { ...defaultProfile(), ...(parsed.profile ?? {}) };
       const weekStart = new Date().toISOString().slice(0, 10);
       return {
+        coachPlanVersion: CURRENT_COACH_VERSION,
         profile,
         aiSettings: {
           geminiApiKey: parsed.aiSettings?.geminiApiKey ?? '',
@@ -125,13 +142,13 @@ function loadSyncInitial(): PersistedForjaData {
             targetProteinG: profile.targetProteinG,
             weekStartDate: weekStart,
           }),
-        memories: Array.isArray(parsed.memories) ? parsed.memories : [],
-        chatMessages:
-          Array.isArray(parsed.chatMessages) && parsed.chatMessages.length > 0
-            ? parsed.chatMessages
-            : defaultWelcomeMessages(),
+        memories:
+          !needsCristianMigration && Array.isArray(parsed.memories) && parsed.memories.length >= 2
+            ? parsed.memories
+            : defaultCristianMemories(),
+        chatMessages: Array.isArray(parsed.chatMessages) ? parsed.chatMessages : defaultWelcomeMessages(),
         manualCheckin: parsed.manualCheckin ?? null,
-        todayPlan: parsed.todayPlan ?? null,
+        todayPlan: needsCristianMigration ? null : (parsed.todayPlan ?? null),
       };
     }
   } catch {
@@ -140,6 +157,7 @@ function loadSyncInitial(): PersistedForjaData {
 
   const profile = defaultProfile();
   return {
+    coachPlanVersion: CURRENT_COACH_VERSION,
     profile,
     aiSettings: {
       geminiApiKey: '',
@@ -152,13 +170,7 @@ function loadSyncInitial(): PersistedForjaData {
       targetProteinG: profile.targetProteinG,
       weekStartDate: new Date().toISOString().slice(0, 10),
     }),
-    memories: [
-      createMemoryItem({
-        layer: 'semantic',
-        category: 'equipo_gym',
-        content: 'Entrena en SmartFit Colombia; priorizar máquinas guiadas, poleas y cardio bajo impacto.',
-      }),
-    ],
+    memories: defaultCristianMemories(),
     chatMessages: defaultWelcomeMessages(),
     manualCheckin: null,
     todayPlan: null,
@@ -278,6 +290,7 @@ interface ForjaState extends PersistedForjaData {
   undoPreviewCard: (messageId: string, cardId: string) => void;
   setManualCheckin: (patch: Partial<ManualDailyCheckin>) => void;
   ensureTodayPlan: (hint?: string) => StoredTodayPlan;
+  selectCristianDayPlan: (weekday: number, mode?: PlanMode) => StoredTodayPlan;
   regenerateTodayPlan: (hint: string) => StoredTodayPlan;
   swapExerciseInTodayPlan: (index: number, replacement: PlannedExerciseDraft, sorenessNote?: string) => void;
   logCompletedForjaSession: (params: {
@@ -293,6 +306,7 @@ const initial = loadSyncInitial();
 
 function snapshot(s: ForjaState): PersistedForjaData {
   return {
+    coachPlanVersion: CURRENT_COACH_VERSION,
     profile: s.profile,
     aiSettings: s.aiSettings,
     meals: s.meals,
@@ -314,11 +328,16 @@ export const useForjaStore = create<ForjaState>((set, get) => ({
     if (get().hydratedNative || !MOBILE) return;
     const disk = (await readJsonFile(NATIVE_FILE)) as Partial<PersistedForjaData> | null;
     if (disk && disk.profile) {
+      const needsCristianMigration =
+        disk.coachPlanVersion !== CURRENT_COACH_VERSION ||
+        !disk.profile.name ||
+        disk.profile.name === 'Atleta';
       const reconciled = reconcileMemories(
-        Array.isArray(disk.memories) ? disk.memories : get().memories
+        !needsCristianMigration && Array.isArray(disk.memories) ? disk.memories : get().memories
       );
       set((s) => ({
-        profile: { ...s.profile, ...disk.profile },
+        coachPlanVersion: CURRENT_COACH_VERSION,
+        profile: needsCristianMigration ? s.profile : { ...s.profile, ...disk.profile },
         aiSettings: {
           ...s.aiSettings,
           ...(disk.aiSettings ?? {}),
@@ -334,9 +353,12 @@ export const useForjaStore = create<ForjaState>((set, get) => ({
             ? disk.chatMessages
             : s.chatMessages,
         manualCheckin: disk.manualCheckin ?? s.manualCheckin,
-        todayPlan: disk.todayPlan ?? s.todayPlan,
+        todayPlan: needsCristianMigration ? s.todayPlan : (disk.todayPlan ?? s.todayPlan),
         hydratedNative: true,
       }));
+      if (needsCristianMigration) {
+        persistForja(snapshot(get()));
+      }
       return;
     }
     set({ hydratedNative: true });
@@ -360,7 +382,38 @@ export const useForjaStore = create<ForjaState>((set, get) => ({
     if (existing && existing.date === today && existing.routine.exercises.length > 0 && !hint) {
       return existing;
     }
+    if (!hint) {
+      const wd = new Date().getDay();
+      return get().selectCristianDayPlan(wd, 'A');
+    }
     return get().regenerateTodayPlan(hint);
+  },
+
+  selectCristianDayPlan: (weekday, mode = 'A') => {
+    const today = new Date().toISOString().slice(0, 10);
+    const day = getCristianDayPlan(weekday);
+    const picked = day.modes[mode] ?? day.modes.A;
+    const routine: TailoredDayRoutineResult = {
+      routineName: `${day.dayName} · ${day.focusTitle}`,
+      emoji: day.kneeLoad === 'baja_controlada' ? 'legs' : 'machine',
+      focusLabel: day.focusTitle,
+      estimatedMinutes: picked.minutes,
+      exercises: picked.exercises.map((e) => ({ ...e })),
+      rationale: day.coachNote,
+      guardrailNote:
+        day.kneeLoad === 'baja_controlada'
+          ? 'Protocolo rodillas activo: Curl Femoral primero para lubricar; Prensa con pies altos y rango cómodo sin dolor.'
+          : undefined,
+    };
+    const nextPlan: StoredTodayPlan = {
+      date: today,
+      weekday: day.weekday,
+      mode,
+      routine,
+    };
+    set({ todayPlan: nextPlan });
+    persistForja(snapshot(get()));
+    return nextPlan;
   },
 
   regenerateTodayPlan: (hint) => {

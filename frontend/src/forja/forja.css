@@ -545,3 +545,160 @@
   margin-bottom: 12px;
 }
 
+/* Crisp Studio Animation Player (keeps 180px openGym MP4 razor-sharp) */
+.fj-studio-card {
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--surface);
+  border: var(--hair) solid var(--sep-op);
+  margin-bottom: 12px;
+}
+
+.fj-studio-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px 12px 18px;
+  background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--acc) 14%, #1a1d24), #101216 78%);
+  cursor: pointer;
+}
+
+.fj-studio-frame {
+  width: 212px;
+  height: 212px;
+  border-radius: 18px;
+  background: #ffffff;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.38);
+}
+
+.fj-studio-video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.fj-studio-pause {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(16, 18, 22, 0.78);
+  color: #ffffff;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.fj-studio-offline {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--green) 24%, rgba(16, 18, 22, 0.82));
+  color: #7df2a8;
+}
+
+.fj-studio-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  background: var(--surface);
+  border-top: var(--hair) solid var(--sep-op);
+}
+
+/* Week day pills (Lu · Ma · Mi · Ju · Vi) & Plan A/B/C segmented tabs */
+.fj-day-pills {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.fj-day-pill {
+  padding: 8px 4px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--label-2);
+  font-size: 12.5px;
+  font-weight: 700;
+  text-align: center;
+  border: var(--hair) solid transparent;
+  transition: background 150ms ease, color 150ms ease, transform 120ms ease;
+}
+.fj-day-pill:active {
+  transform: scale(0.96);
+}
+.fj-day-pill.on {
+  background: var(--acc);
+  color: var(--on-acc);
+}
+
+.fj-mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 13px;
+  background: var(--surface-2);
+  margin-top: 10px;
+}
+
+.fj-mode-tabs button {
+  padding: 7px 4px;
+  border-radius: 9px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--label-2);
+  transition: background 150ms ease, color 150ms ease;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fj-mode-tabs button.on {
+  background: var(--surface);
+  color: var(--label);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+}
+
+.fj-coach-note {
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--acc) 13%, var(--surface)), var(--surface));
+  border: 1px solid var(--acc-line);
+  margin-bottom: 12px;
+}
+
+.fj-meal-btn {
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  border: var(--hair) solid var(--sep-op);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  transition: transform 120ms ease;
+}
+.fj-meal-btn:active {
+  transform: scale(0.985);
+}
+.fj-meal-btn.rec {
+  border-color: var(--acc-line);
+}
+
+

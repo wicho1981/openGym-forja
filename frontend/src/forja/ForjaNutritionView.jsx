@@ -115,9 +115,6 @@ export default function ForjaNutritionView() {
           </div>
         </div>
         <div className="row" style={{ gap: 6 }}>
-          <button type="button" className="iconbtn" onClick={() => nav('/forja-coach')} aria-label="Coach IA" title="Coach Aliado IA">
-            <Icon name="sparkles" style={{ color: 'var(--acc-ink)' }} />
-          </button>
           <button type="button" className="iconbtn" onClick={openForjaSetupSheet} aria-label="Calibrar metas" title="Calibrar metas">
             <Icon name="gear" />
           </button>

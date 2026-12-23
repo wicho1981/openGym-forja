@@ -237,13 +237,6 @@ function ForjaSetupContent({ close }) {
         </div>
       </div>
 
-      <div>
-        <div className="small muted" style={{ marginBottom: 5, fontWeight: 600 }}>
-          Gemini API Key gratuita (opcional, puedes ponerla después)
-        </div>
-        <input className="input" type="password" value={geminiKey} onChange={(e) => setGeminiKey(e.target.value)} placeholder="AIza..." />
-      </div>
-
       <label
         className="row between"
         style={{

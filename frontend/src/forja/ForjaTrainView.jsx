@@ -3,11 +3,13 @@ import { useNavigate } from 'react-router-dom';
 import { EXIDX } from '../lib/exercises.ts';
 import { useUI } from '../store/useUI.js';
 import Icon from '../components/Icon.jsx';
-import Media, { Thumb } from '../components/Media.jsx';
+import { Thumb } from '../components/Media.jsx';
 import { Button } from '../components/ui.jsx';
 import { useForjaStore } from './useForjaStore.ts';
 import { getAlternativeExercisesFor, getExerciseTip } from './routineBuilder.ts';
 import { ForjaNumberStepper } from './ForjaWidgets.jsx';
+import { getCristianDayPlan } from './athlete/cristianPlan.ts';
+import CristianExerciseMedia from './athlete/CristianExerciseMedia.jsx';
 import './forja.css';
 
 function fmtTime(sec) {
@@ -28,7 +30,15 @@ export default function ForjaTrainView() {
     ensureTodayPlan();
   }, [ensureTodayPlan]);
 
-  const plan = todayPlan?.routine ?? ensureTodayPlan().routine;
+  const plan = useMemo(() => {
+    if (todayPlan?.routine?.exercises?.length) return todayPlan.routine;
+    const day = getCristianDayPlan(new Date().getDay());
+    return {
+      routineName: `${day.dayName} · ${day.focusTitle}`,
+      exercises: day.modes.A.exercises,
+    };
+  }, [todayPlan]);
+
   const exercises = plan.exercises;
 
   const [exIdx, setExIdx] = useState(0);
@@ -40,7 +50,6 @@ export default function ForjaTrainView() {
   const [sorenessNote, setSorenessNote] = useState('');
 
   const cur = exercises[Math.min(exIdx, Math.max(0, exercises.length - 1))];
-  const curExData = cur ? EXIDX[cur.id] : null;
   const completedSets = doneMap[exIdx] ?? [];
 
   const [weightStr, setWeightStr] = useState(String(cur?.weight ?? 0));
@@ -122,6 +131,7 @@ export default function ForjaTrainView() {
       <SwapExerciseSheet
         current={cur}
         alternatives={alts}
+        onClose={close}
         onPick={(replacement, note) => {
           swapExerciseInTodayPlan(exIdx, replacement, note);
           setDoneMap((m) => ({ ...m, [exIdx]: [] }));
@@ -157,9 +167,9 @@ export default function ForjaTrainView() {
           <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--acc-ink)', textTransform: 'uppercase' }}>
             Sesión terminada · {fmtTime(elapsedSec)}
           </div>
-          <h2 style={{ fontSize: 22, margin: '6px 0 4px' }}>¡Excelente trabajo!</h2>
+          <h2 style={{ fontSize: 22, margin: '6px 0 4px' }}>¡Bien hecho, Cristian!</h2>
           <div className="small muted" style={{ marginBottom: 14 }}>
-            Completaste <strong>{totalSetsDone} series</strong>. Cuéntale a tu Agente en 5 segundos cómo la sentiste para ajustar tu próximo día:
+            Completaste <strong>{totalSetsDone} series</strong>. Marca en 5 segundos cómo la sentiste para que tu Coach ajuste tus pesos la próxima semana:
           </div>
 
           <div className="small muted" style={{ fontWeight: 600, marginBottom: 6 }}>
@@ -184,13 +194,13 @@ export default function ForjaTrainView() {
           </div>
 
           <div className="small muted" style={{ fontWeight: 600, marginBottom: 6 }}>
-            ¿Alguna molestia articular? (opcional)
+            ¿Alguna molestia en rodillas u otra zona? (opcional)
           </div>
           <input
             className="input"
             value={sorenessNote}
             onChange={(e) => setSorenessNote(e.target.value)}
-            placeholder="Ej: leve molestia en rodilla derecha (si no, déjalo vacío)"
+            placeholder="Ej: rodillas al 100% / molestia leve en prensa"
             style={{ marginBottom: 14 }}
           />
 
@@ -214,7 +224,7 @@ export default function ForjaTrainView() {
             Ejercicio {exIdx + 1} de {exercises.length} · {fmtTime(elapsedSec)}
           </div>
           <div className="small dim" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {plan.routineName.replace(/^Hoy\s*·\s*/i, '')}
+            {plan.routineName}
           </div>
         </div>
         <Button size="sm" variant="tinted" onClick={() => setFinishing(true)}>
@@ -222,7 +232,7 @@ export default function ForjaTrainView() {
         </Button>
       </div>
 
-      {/* Progress dots */}
+      {/* Progress bars */}
       <div style={{ display: 'flex', gap: 4, marginBottom: 12 }}>
         {exercises.map((e, i) => {
           const done = (doneMap[i]?.length ?? 0) >= e.sets;
@@ -269,10 +279,8 @@ export default function ForjaTrainView() {
         </div>
       )}
 
-      {/* REAL openGym looping MP4 animation — sacred visual guidance */}
-      <div className="fj-train-video-box">
-        {curExData ? <Media ex={curExData} /> : null}
-      </div>
+      {/* Crisp Studio openGym MP4 animation + offline cache + HD Video link */}
+      <CristianExerciseMedia exerciseId={cur.id} exerciseName={cur.name} />
 
       <div className="card" style={{ marginBottom: 10 }}>
         <div className="row between" style={{ gap: 8, alignItems: 'flex-start' }}>
@@ -354,19 +362,24 @@ export default function ForjaTrainView() {
   );
 }
 
-function SwapExerciseSheet({ current, alternatives, onPick }) {
+function SwapExerciseSheet({ current, alternatives, onPick, onClose }) {
   const [note, setNote] = useState('');
   return (
     <div>
-      <h3 style={{ marginBottom: 4 }}>Cambiar {current.name}</h3>
+      <div className="row between" style={{ marginBottom: 4 }}>
+        <h3 style={{ margin: 0 }}>Cambiar {current.name}</h3>
+        <button type="button" className="iconbtn" onClick={onClose} aria-label="Cerrar">
+          <Icon name="xmark" />
+        </button>
+      </div>
       <div className="small dim" style={{ marginBottom: 10 }}>
-        Elige un reemplazo seguro con animación real. Si te duele una zona, anótalo y Aliado lo recordará.
+        Elige un reemplazo seguro con animación real. Si te molestó algo, anótalo para tu reporte al Coach.
       </div>
       <input
         className="input"
         value={note}
         onChange={(e) => setNote(e.target.value)}
-        placeholder="Opcional: Ej. Me molestó la rodilla en esta máquina"
+        placeholder="Opcional: Ej. Máquina ocupada o molestia en rodilla"
         style={{ marginBottom: 10, fontSize: 13 }}
       />
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

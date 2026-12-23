@@ -92,8 +92,24 @@ export function getAlternativeExercisesFor(
   );
 
   const sameArea = cur ? safe.filter((c) => c.area === cur.area) : [];
-  const other = safe.filter((c) => !cur || c.area !== cur.area);
-  const picks = [...sameArea, ...other].slice(0, 3);
+  const relatedMap: Record<CuratedCandidate['area'], CuratedCandidate['area'][]> = {
+    legs_ham: ['legs_quad', 'core', 'cardio'],
+    legs_quad: ['legs_ham', 'core', 'cardio'],
+    chest: ['shoulders', 'arms', 'core'],
+    shoulders: ['chest', 'arms', 'back'],
+    back: ['arms', 'shoulders', 'core'],
+    arms: ['chest', 'back', 'shoulders'],
+    core: ['cardio', 'legs_ham', 'back'],
+    cardio: ['core', 'legs_ham'],
+  };
+  const relatedAreas = cur ? relatedMap[cur.area] : ['core', 'cardio'];
+  const secondary = safe.filter(
+    (c) => (!cur || c.area !== cur.area) && relatedAreas.includes(c.area)
+  );
+  const rest = safe.filter(
+    (c) => (!cur || c.area !== cur.area) && !relatedAreas.includes(c.area)
+  );
+  const picks = [...sameArea, ...secondary, ...rest].slice(0, 3);
 
   return picks.map((c) => ({
     id: c.id,

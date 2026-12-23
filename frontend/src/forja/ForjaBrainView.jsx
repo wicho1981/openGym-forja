@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useStore } from '../store/useStore.js';
 import { useUI } from '../store/useUI.js';
@@ -11,18 +11,23 @@ import {
   readLiveSensors,
   refreshAndroidSensors,
 } from './sensorEngine.ts';
-import { hasGeminiKey } from './geminiClient.ts';
 import { openForjaSetupSheet } from './ForjaSetupSheet.jsx';
+import { CRISTIAN_WEEK_BRIEF } from './athlete/cristianProfile.ts';
+import { buildCoachWeeklyReport, copyCoachReportText } from './athlete/coachReport.ts';
+import {
+  downloadCristianAnimationsOffline,
+  getOfflineMediaStatus,
+} from './athlete/offlineMediaCache.ts';
+import { openCristianMealSheet } from './athlete/CristianMealSheet.jsx';
 import './forja.css';
 
 export default function ForjaBrainView() {
   const nav = useNavigate();
   const profile = useForjaStore((s) => s.profile);
-  const aiSettings = useForjaStore((s) => s.aiSettings);
+  const meals = useForjaStore((s) => s.meals);
   const memories = useForjaStore((s) => s.memories);
   const manualCheckin = useForjaStore((s) => s.manualCheckin);
   const hydrateNative = useForjaStore((s) => s.hydrateNative);
-  const updateAiSettings = useForjaStore((s) => s.updateAiSettings);
   const addMemory = useForjaStore((s) => s.addMemory);
   const toggleMemoryActive = useForjaStore((s) => s.toggleMemoryActive);
   const deleteMemory = useForjaStore((s) => s.deleteMemory);
@@ -30,10 +35,17 @@ export default function ForjaBrainView() {
   const ogWorkouts = useStore((s) => s.S.workouts || []);
   const ogWeights = useStore((s) => s.S.bodyweight || []);
 
+  const today = new Date().toISOString().slice(0, 10);
+
   const [sensors, setSensors] = useState(null);
   const [syncing, setSyncing] = useState(false);
 
-  const [keyDraft, setKeyDraft] = useState(aiSettings.geminiApiKey);
+  const [mediaStatus, setMediaStatus] = useState({ cachedCount: 0, totalCount: 15, ready: false });
+  const [downloadingMedia, setDownloadingMedia] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState({ done: 0, total: 15 });
+
+  const [showReportPreview, setShowReportPreview] = useState(false);
+
   const [memContent, setMemContent] = useState('');
   const [memLayer, setMemLayer] = useState('semantic');
   const [memCat, setMemCat] = useState('lesion_molestia');
@@ -51,7 +63,85 @@ export default function ForjaBrainView() {
   useEffect(() => {
     void hydrateNative();
     void refreshSensorsState();
+    void getOfflineMediaStatus().then(setMediaStatus);
   }, [hydrateNative, ogWeights.length, manualCheckin]);
+
+  const weeklyReport = useMemo(() => {
+    const safeSensors = sensors ?? {
+      date: today,
+      weightKg: profile.currentWeightKg,
+      weightDeltaWeekKg: null,
+      bodyFatPct: null,
+      sleepHours: manualCheckin?.sleepHours ?? null,
+      restingHr: null,
+      hrvMs: null,
+      steps: manualCheckin?.steps ?? null,
+      source: { weight: 'manual', vitals: 'none' },
+      healthConnect: { available: false, platform: null, readWeight: false, readBody: false, readVitals: false },
+    };
+    return buildCoachWeeklyReport({
+      profile,
+      sensors: safeSensors,
+      workouts: ogWorkouts,
+      meals,
+      memories,
+    });
+  }, [profile, sensors, ogWorkouts, meals, memories, manualCheckin, today]);
+
+  const todayMeals = useMemo(() => meals.filter((m) => m.date === today), [meals, today]);
+  const todayKcal = Math.round(todayMeals.reduce((a, m) => a + m.kcal, 0));
+  const todayProt = Math.round(todayMeals.reduce((a, m) => a + m.proteinG, 0));
+
+  const workoutsLast7 = useMemo(() => {
+    const cutoff = Date.parse(`${today}T12:00:00Z`) - 7 * 86400000;
+    return ogWorkouts.filter((w) => typeof w?.d === 'string' && Date.parse(`${w.d}T12:00:00Z`) >= cutoff).length;
+  }, [ogWorkouts, today]);
+
+  const handleCopyReport = async () => {
+    const ok = await copyCoachReportText(weeklyReport);
+    useUI
+      .getState()
+      .toast(
+        ok
+          ? '¡Reporte copiado! Pégalo en nuestro chat con tu Coach.'
+          : 'Abre "Ver reporte" para seleccionarlo y copiarlo.'
+      );
+  };
+
+  const handleShareReport = async () => {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        await navigator.share({
+          title: `Reporte Semana ${CRISTIAN_WEEK_BRIEF.weekNumber} — ${profile.name}`,
+          text: weeklyReport,
+        });
+        return;
+      }
+    } catch {
+      // fallback to clipboard
+    }
+    await handleCopyReport();
+  };
+
+  const handleDownloadOffline = async () => {
+    setDownloadingMedia(true);
+    setDownloadProgress({ done: 0, total: mediaStatus.totalCount || 15 });
+    try {
+      const res = await downloadCristianAnimationsOffline((done, total) => {
+        setDownloadProgress({ done, total });
+      });
+      setMediaStatus(res);
+      useUI
+        .getState()
+        .toast(
+          res.ready
+            ? `¡Listo! ${res.cachedCount}/${res.totalCount} animaciones guardadas en tu cel.`
+            : `${res.cachedCount}/${res.totalCount} animaciones guardadas offline.`
+        );
+    } finally {
+      setDownloadingMedia(false);
+    }
+  };
 
   const handleConnectHealth = async () => {
     setSyncing(true);
@@ -75,33 +165,162 @@ export default function ForjaBrainView() {
     }
   };
 
-  const connectedAi = hasGeminiKey(aiSettings);
   const hc = sensors?.healthConnect;
+  const dlPct =
+    downloadingMedia && downloadProgress.total > 0
+      ? Math.round((downloadProgress.done / downloadProgress.total) * 100)
+      : mediaStatus.totalCount > 0
+        ? Math.round((mediaStatus.cachedCount / mediaStatus.totalCount) * 100)
+        : 0;
 
   return (
     <div className="fj-v3-page">
       <div className="hdr" style={{ marginBottom: 12 }}>
         <div>
-          <h1 style={{ fontSize: 23 }}>Mi Cerebro</h1>
-          <div className="sub">Sensores, estadísticas y lo que Aliado sabe de ti</div>
+          <h1 style={{ fontSize: 23 }}>Mi Plan</h1>
+          <div className="sub">
+            {profile.name || 'Cristian'} · Semana {CRISTIAN_WEEK_BRIEF.weekNumber} · SmartFit
+          </div>
         </div>
         <Button size="sm" variant="tinted" onClick={openForjaSetupSheet}>
           Perfil
         </Button>
       </div>
 
-      {/* 1. Android Health Connect Sensors */}
+      {/* 1. HERO: Send weekly progress to your real Coach */}
+      <div className="fj-hero-card">
+        <div className="small" style={{ color: 'var(--acc-ink)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+          Sincronización semanal con tu Coach
+        </div>
+        <div style={{ fontSize: 17.5, fontWeight: 700, marginTop: 4, lineHeight: 1.25 }}>
+          Envíame tu semana en 1 toque
+        </div>
+        <div className="small muted" style={{ marginTop: 4, lineHeight: 1.45, marginBottom: 12 }}>
+          Copia tu peso, entrenos realizados, sensaciones de rodilla y comidas para pegarlo en nuestro chat y evolucionar tu rutina a la siguiente semana.
+        </div>
+
+        <button type="button" className="fj-cta-big" onClick={() => void handleCopyReport()}>
+          <Icon name="share" style={{ fontSize: 18 }} />
+          <span>Copiar reporte para el Coach</span>
+        </button>
+
+        <div className="fj-grid2" style={{ marginTop: 8 }}>
+          <Button size="sm" onClick={() => setShowReportPreview((v) => !v)}>
+            {showReportPreview ? 'Ocultar reporte' : 'Ver reporte'}
+          </Button>
+          <Button size="sm" variant="tinted" onClick={() => void handleShareReport()}>
+            Compartir
+          </Button>
+        </div>
+
+        {showReportPreview && (
+          <pre
+            style={{
+              marginTop: 10,
+              padding: '10px 12px',
+              borderRadius: 12,
+              background: 'var(--surface-2)',
+              fontSize: 11.5,
+              lineHeight: 1.45,
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-word',
+              fontFamily: 'inherit',
+              color: 'var(--label)',
+              marginBottom: 0,
+            }}
+          >
+            {weeklyReport}
+          </pre>
+        )}
+      </div>
+
+      {/* 2. Offline Animations stored directly on Cristian's phone */}
       <div className="card" style={{ marginBottom: 12 }}>
         <div className="row between" style={{ marginBottom: 6 }}>
           <div style={{ fontWeight: 700, fontSize: 15 }}>
-            Báscula · Reloj · Celular (Health Connect)
+            Animaciones Offline en tu Celular
+          </div>
+          <span
+            className="tag"
+            style={{
+              fontSize: 11,
+              color: mediaStatus.ready ? 'var(--green)' : 'var(--acc-ink)',
+            }}
+          >
+            {mediaStatus.cachedCount} / {mediaStatus.totalCount} listas
+          </span>
+        </div>
+        <div className="small muted" style={{ lineHeight: 1.4, marginBottom: 10 }}>
+          Guarda todos tus videos de SmartFit directo en la memoria de tu teléfono para que carguen al instante sin gastar datos ni trabarse en el gym.
+        </div>
+
+        <div className="fj-bar-track" style={{ marginBottom: 10, height: 8 }}>
+          <div
+            className="fj-bar-fill"
+            style={{
+              width: `${dlPct}%`,
+              background: mediaStatus.ready ? 'var(--green)' : 'var(--acc)',
+            }}
+          />
+        </div>
+
+        <Button
+          size="sm"
+          variant={mediaStatus.ready ? 'tinted' : 'primary'}
+          disabled={downloadingMedia}
+          style={{ width: '100%' }}
+          onClick={() => void handleDownloadOffline()}
+        >
+          {downloadingMedia
+            ? `Descargando ${downloadProgress.done} / ${downloadProgress.total}...`
+            : mediaStatus.ready
+              ? '✓ Todas las animaciones listas offline (Verificar)'
+              : `⬇️ Descargar mis ${mediaStatus.totalCount} animaciones al celular`}
+        </Button>
+      </div>
+
+      {/* 3. Cristian's Real Colombian Food System */}
+      <div className="card" style={{ marginBottom: 12 }}>
+        <div className="row between" style={{ marginBottom: 6 }}>
+          <div style={{ fontWeight: 700, fontSize: 15 }}>Tu Sistema de Comida Real</div>
+          <span className="small dim">
+            {todayKcal} / {profile.targetKcal} kcal
+          </span>
+        </div>
+        <div className="small muted" style={{ lineHeight: 1.4, marginBottom: 10 }}>
+          Desayuno 3 huevos + arepa de tela · Almuerzo proteína + papa criolla + pepino/verduras Ara · Escudo tarde + Cena de casa sin culpa. Hoy llevas <strong>{todayProt}g</strong> de {profile.targetProteinG}g de proteína.
+        </div>
+        <div className="fj-grid2">
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={() =>
+              openCristianMealSheet({
+                dateIso: today,
+                onOpenFullDiary: () => nav('/nutrition'),
+              })
+            }
+          >
+            + Registrar comida
+          </Button>
+          <Button size="sm" icon="flame" onClick={() => nav('/nutrition')}>
+            Diario y lista D1/Ara
+          </Button>
+        </div>
+      </div>
+
+      {/* 4. Android Health Connect Sensors */}
+      <div className="card" style={{ marginBottom: 12 }}>
+        <div className="row between" style={{ marginBottom: 6 }}>
+          <div style={{ fontWeight: 700, fontSize: 15 }}>
+            Báscula · Reloj · Pasos (Health Connect)
           </div>
           <span className="tag" style={{ fontSize: 11 }}>
             {hc?.readWeight || hc?.readVitals ? 'Conectado' : hc?.available ? 'Disponible' : 'Manual'}
           </span>
         </div>
         <div className="small muted" style={{ lineHeight: 1.4, marginBottom: 10 }}>
-          Lee automáticamente tu peso y grasa (báscula), sueño/FC/HRV (reloj inteligente) y pasos (celular) para decidir tu rutina de cada día.
+          Sincroniza automáticamente tu peso y grasa (báscula), sueño/FC (reloj) y pasos (celular).
         </div>
 
         <div className="fj-grid2">
@@ -123,11 +342,11 @@ export default function ForjaBrainView() {
         </div>
       </div>
 
-      {/* 2. Clean Stats Summary + Optional Nutrition access */}
+      {/* 5. Key Stats Summary */}
       <div className="card" style={{ marginBottom: 12 }}>
         <div className="row between" style={{ marginBottom: 8 }}>
-          <div style={{ fontWeight: 700, fontSize: 15 }}>Tus estadísticas clave</div>
-          <span className="small dim">{ogWorkouts.length} sesiones totales</span>
+          <div style={{ fontWeight: 700, fontSize: 15 }}>Tu progreso</div>
+          <span className="small dim">{workoutsLast7} / {profile.trainingDaysPerWeek} esta semana</span>
         </div>
         <div className="fj-grid3">
           <div style={{ padding: '10px 8px', borderRadius: 12, background: 'var(--surface-2)', textAlign: 'center' }}>
@@ -143,79 +362,36 @@ export default function ForjaBrainView() {
             </div>
           </div>
           <div style={{ padding: '10px 8px', borderRadius: 12, background: 'var(--surface-2)', textAlign: 'center' }}>
-            <div className="small dim">Calorías est.</div>
+            <div className="small dim">Meta diaria</div>
             <div style={{ fontWeight: 700, fontSize: 17, marginTop: 2 }}>
               {profile.targetKcal}
             </div>
           </div>
         </div>
-        <div className="fj-grid2" style={{ marginTop: 10 }}>
-          <Button size="sm" icon="flame" onClick={() => nav('/nutrition')}>
-            Nutrición y Menú D1/Ara
-          </Button>
-          <Button size="sm" icon="sparkles" onClick={() => nav('/forja-coach')}>
-            Abrir Chat Aliado
-          </Button>
-        </div>
       </div>
 
-      {/* 3. Gemini API Key */}
+      {/* 6. Active Notes / Knee & Food Reminders */}
       <div className="card" style={{ marginBottom: 12 }}>
-        <div className="row between" style={{ marginBottom: 6 }}>
-          <div style={{ fontWeight: 700, fontSize: 15 }}>Cerebro IA (Gemini API Key gratis)</div>
-          <span className="tag" style={{ fontSize: 11, color: connectedAi ? 'var(--green)' : 'var(--orange)' }}>
-            {connectedAi ? aiSettings.coachModel : 'Pendiente'}
-          </span>
-        </div>
-        <div className="row" style={{ gap: 8 }}>
-          <input
-            className="input"
-            type="password"
-            value={keyDraft}
-            onChange={(e) => setKeyDraft(e.target.value)}
-            placeholder="AIza..."
-            style={{ flex: 1, minWidth: 0 }}
-          />
-          <Button
-            size="sm"
-            variant="primary"
-            onClick={() => {
-              updateAiSettings({
-                geminiApiKey: keyDraft.trim(),
-                coachModel: 'gemini-3.8-flash',
-                fastModel: 'gemini-3.5-flash-lite',
-              });
-              useUI.getState().toast('Clave Gemini guardada (gemini-3.8-flash)');
-            }}
-          >
-            Guardar
-          </Button>
-        </div>
-      </div>
-
-      {/* 4. Transparent 3-Layer Memory */}
-      <div className="card" style={{ marginBottom: 12 }}>
-        <div style={{ fontWeight: 700, fontSize: 15 }}>Lo que tu Agente sabe de ti</div>
+        <div style={{ fontWeight: 700, fontSize: 15 }}>Notas activas para tu Coach</div>
         <div className="small dim" style={{ marginBottom: 8 }}>
-          Agrega gustos, horarios o molestias (las temporales caducan solas).
+          Anota molestias, horarios o gustos; se incluyen automáticamente en tu reporte semanal.
         </div>
         <input
           className="input"
           value={memContent}
           onChange={(e) => setMemContent(e.target.value)}
-          placeholder='Ej: "Me molesta la rodilla derecha" o "Solo tengo 35 min"'
+          placeholder='Ej: "La prensa con pies altos me sentó súper bien"'
           style={{ fontSize: 13 }}
         />
         <div className="fj-grid2" style={{ marginTop: 6 }}>
           <select className="input" value={memLayer} onChange={(e) => setMemLayer(e.target.value)} style={{ fontSize: 12.5 }}>
-            <option value="semantic">Largo plazo</option>
+            <option value="semantic">Permanente</option>
             <option value="episodic_temp">Temporal</option>
           </select>
           <select className="input" value={memCat} onChange={(e) => setMemCat(e.target.value)} style={{ fontSize: 12.5 }}>
-            <option value="lesion_molestia">Lesión / Molestia</option>
-            <option value="preferencia_comida">Gusto comida</option>
-            <option value="restriccion_comida">Evitar comida</option>
-            <option value="equipo_gym">Equipo / Gym</option>
+            <option value="lesion_molestia">Rodillas / Molestia</option>
+            <option value="preferencia_comida">Comida</option>
+            <option value="equipo_gym">SmartFit / Máquinas</option>
             <option value="horario_rutina">Horario</option>
           </select>
         </div>
@@ -253,7 +429,7 @@ export default function ForjaBrainView() {
               setMemContent('');
             }}
           >
-            Guardar recuerdo
+            Guardar nota
           </Button>
         </div>
 
@@ -262,7 +438,7 @@ export default function ForjaBrainView() {
             <div key={m.id} className="fj-item-row" style={{ opacity: m.active ? 1 : 0.5, alignItems: 'flex-start' }}>
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div className="small" style={{ color: 'var(--acc-ink)', fontWeight: 700 }}>
-                  {m.layer === 'semantic' ? 'Largo plazo' : `Temporal hasta ${m.expiresAt ?? ''}`}
+                  {m.layer === 'semantic' ? 'Permanente' : `Temporal hasta ${m.expiresAt ?? ''}`}
                 </div>
                 <div className="small" style={{ marginTop: 2 }}>{m.content}</div>
               </div>
@@ -270,7 +446,7 @@ export default function ForjaBrainView() {
                 <button type="button" className="fj-pill" style={{ fontSize: 11, padding: '4px 8px' }} onClick={() => toggleMemoryActive(m.id)}>
                   {m.active ? 'Pausar' : 'Activar'}
                 </button>
-                <button type="button" onClick={() => deleteMemory(m.id)} style={{ padding: 4, color: 'var(--label-2)' }} aria-label="Borrar recuerdo">
+                <button type="button" onClick={() => deleteMemory(m.id)} style={{ padding: 4, color: 'var(--label-2)' }} aria-label="Borrar nota">
                   <Icon name="trash" style={{ fontSize: 14 }} />
                 </button>
               </div>

@@ -4,14 +4,17 @@ import { EXIDX } from '../lib/exercises.ts';
 import { useStore } from '../store/useStore.js';
 import { useUI } from '../store/useUI.js';
 import Icon from '../components/Icon.jsx';
-import Media, { Thumb } from '../components/Media.jsx';
+import { Thumb } from '../components/Media.jsx';
 import { Button } from '../components/ui.jsx';
 import { getOpenGymWeights, useForjaStore } from './useForjaStore.ts';
 import { computeReadiness, readLiveSensors } from './sensorEngine.ts';
 import { getExerciseTip } from './routineBuilder.ts';
-import { hasGeminiKey } from './geminiClient.ts';
-import { openForjaMealSheet } from './ForjaMealModal.jsx';
 import { ForjaNumberStepper } from './ForjaWidgets.jsx';
+import { CRISTIAN_WEEK_BRIEF } from './athlete/cristianProfile.ts';
+import { CRISTIAN_WEEK1_PLAN, getCristianDayPlan } from './athlete/cristianPlan.ts';
+import { buildCoachWeeklyReport, copyCoachReportText } from './athlete/coachReport.ts';
+import CristianExerciseMedia from './athlete/CristianExerciseMedia.jsx';
+import { openCristianMealSheet } from './athlete/CristianMealSheet.jsx';
 import './forja.css';
 
 function openExercisePreviewSheet(exDraft) {
@@ -24,17 +27,15 @@ function openExercisePreviewSheet(exDraft) {
           <h3 style={{ margin: 0 }}>{exDraft.name}</h3>
           <div className="small dim">
             {exDraft.sec
-              ? `${Math.round(exDraft.sec / 60)} min`
+              ? `${Math.round(exDraft.sec / 60)} min · bajo impacto`
               : `${exDraft.sets} series × ${exDraft.reps ?? 12} reps${exDraft.weight ? ` · ${exDraft.weight} kg` : ''}`}
           </div>
         </div>
         <button type="button" className="iconbtn" onClick={close} aria-label="Cerrar">
-          <Icon name="x" />
+          <Icon name="xmark" />
         </button>
       </div>
-      <div className="fj-train-video-box">
-        <Media ex={ex} />
-      </div>
+      <CristianExerciseMedia exerciseId={exDraft.id} exerciseName={exDraft.name} />
       <div
         className="small"
         style={{
@@ -45,7 +46,7 @@ function openExercisePreviewSheet(exDraft) {
           color: 'var(--label)',
         }}
       >
-        <strong>Tip de Aliado:</strong> {getExerciseTip(exDraft.id)}
+        <strong>Tip de tu Coach:</strong> {getExerciseTip(exDraft.id)}
       </div>
     </div>
   ));
@@ -60,27 +61,33 @@ function openQuickSensorSheet(kind, sensors, onSave) {
         onSave(patch);
         close();
       }}
+      onClose={close}
     />
   ));
 }
 
-function QuickSensorForm({ kind, sensors, onSave }) {
-  const [weightStr, setWeightStr] = useState(String(sensors.weightKg ?? 148));
+function QuickSensorForm({ kind, sensors, onSave, onClose }) {
+  const [weightStr, setWeightStr] = useState(String(sensors.weightKg ?? 150));
   const [sleepStr, setSleepStr] = useState(String(sensors.sleepHours ?? 7));
   const [stepsStr, setStepsStr] = useState(String(sensors.steps ?? 5000));
   const [energy, setEnergy] = useState('normal');
 
   return (
     <div>
-      <h3 style={{ marginBottom: 4 }}>
-        {kind === 'weight'
-          ? 'Actualizar peso (Báscula)'
-          : kind === 'sleep'
-            ? 'Sueño y energía (Reloj / Manual)'
-            : 'Pasos de hoy (Celular)'}
-      </h3>
+      <div className="row between" style={{ marginBottom: 4 }}>
+        <h3 style={{ margin: 0 }}>
+          {kind === 'weight'
+            ? 'Actualizar peso (Báscula)'
+            : kind === 'sleep'
+              ? 'Sueño y energía (Reloj / Manual)'
+              : 'Pasos de hoy (Celular)'}
+        </h3>
+        <button type="button" className="iconbtn" onClick={onClose} aria-label="Cerrar">
+          <Icon name="xmark" />
+        </button>
+      </div>
       <div className="small dim" style={{ marginBottom: 12 }}>
-        Si conectas Health Connect en Mi Cerebro, esto se llena solo cada mañana.
+        Si conectas Health Connect en Mi Plan, esto se sincroniza solo cada mañana.
       </div>
 
       {kind === 'weight' && (
@@ -93,7 +100,7 @@ function QuickSensorForm({ kind, sensors, onSave }) {
           min={35}
           max={300}
           allowDecimal
-          placeholder="148.0"
+          placeholder="150.0"
         />
       )}
 
@@ -167,7 +174,7 @@ function QuickSensorForm({ kind, sensors, onSave }) {
             }
           }}
         >
-          Guardar y actualizar plan
+          Guardar
         </Button>
       </div>
     </div>
@@ -179,20 +186,19 @@ export default function ForjaTodayView() {
   const profile = useForjaStore((s) => s.profile);
   const meals = useForjaStore((s) => s.meals);
   const memories = useForjaStore((s) => s.memories);
-  const aiSettings = useForjaStore((s) => s.aiSettings);
   const manualCheckin = useForjaStore((s) => s.manualCheckin);
   const todayPlan = useForjaStore((s) => s.todayPlan);
   const hydrateNative = useForjaStore((s) => s.hydrateNative);
   const ensureTodayPlan = useForjaStore((s) => s.ensureTodayPlan);
-  const regenerateTodayPlan = useForjaStore((s) => s.regenerateTodayPlan);
+  const selectCristianDayPlan = useForjaStore((s) => s.selectCristianDayPlan);
   const setManualCheckin = useForjaStore((s) => s.setManualCheckin);
   const logWeightToOpenGym = useForjaStore((s) => s.logWeightToOpenGym);
-  const sendCoachMessage = useForjaStore((s) => s.sendCoachMessage);
 
   const ogWeights = useStore((s) => s.S.bodyweight || []);
   const ogWorkouts = useStore((s) => s.S.workouts || []);
 
   const today = new Date().toISOString().slice(0, 10);
+  const [showBriefDetails, setShowBriefDetails] = useState(false);
 
   useEffect(() => {
     void hydrateNative();
@@ -243,7 +249,7 @@ export default function ForjaTodayView() {
     }
     const cutoff = Date.parse(`${today}T12:00:00Z`) - 7 * 86400000;
     const last7 = sorted.filter((w) => Date.parse(`${w.d}T12:00:00Z`) >= cutoff).length;
-    return { daysAgo, last7, lastName: last?.name ?? null };
+    return { daysAgo, last7 };
   }, [ogWorkouts, today]);
 
   const activeMemories = useMemo(() => memories.filter((m) => m.active), [memories]);
@@ -260,8 +266,26 @@ export default function ForjaTodayView() {
     [sensors, manualCheckin, recentStats, activeMemories]
   );
 
-  const plan = todayPlan?.date === today ? todayPlan.routine : ensureTodayPlan().routine;
-  const connectedAi = hasGeminiKey(aiSettings);
+  const fallbackDay = useMemo(() => getCristianDayPlan(new Date().getDay()), []);
+  const activeWeekday = todayPlan?.weekday ?? fallbackDay.weekday;
+  const activeMode = todayPlan?.mode ?? 'A';
+  const plan = useMemo(() => {
+    if (todayPlan?.date === today && todayPlan.routine.exercises.length > 0) {
+      return todayPlan.routine;
+    }
+    const picked = fallbackDay.modes.A;
+    return {
+      routineName: `${fallbackDay.dayName} · ${fallbackDay.focusTitle}`,
+      focusLabel: fallbackDay.focusTitle,
+      estimatedMinutes: picked.minutes,
+      exercises: picked.exercises,
+      rationale: fallbackDay.coachNote,
+      guardrailNote:
+        fallbackDay.kneeLoad === 'baja_controlada'
+          ? 'Protocolo rodillas activo: Curl Femoral primero para lubricar; Prensa con pies altos y rango cómodo sin dolor.'
+          : undefined,
+    };
+  }, [todayPlan, today, fallbackDay]);
 
   const dateLabel = new Date().toLocaleDateString('es-CO', {
     weekday: 'long',
@@ -269,44 +293,72 @@ export default function ForjaTodayView() {
     month: 'short',
   });
 
-  const handleQuickAdjust = (hint, sendToChat = false) => {
-    if (sendToChat) {
-      nav('/forja-coach');
-      void sendCoachMessage({ text: hint });
-      return;
-    }
-    regenerateTodayPlan(hint);
-    useUI.getState().toast('Rutina de hoy ajustada');
+  const handleSendReportToCoach = async () => {
+    const report = buildCoachWeeklyReport({
+      profile,
+      sensors,
+      workouts: ogWorkouts,
+      meals,
+      memories,
+    });
+    const copied = await copyCoachReportText(report);
+    useUI
+      .getState()
+      .toast(
+        copied
+          ? '¡Reporte copiado! Pégalo en nuestro chat con tu Coach.'
+          : 'Abre Mi Plan para ver y copiar tu reporte.'
+      );
   };
 
   return (
     <div className="fj-v3-page">
-      <div className="row between" style={{ marginBottom: 14, alignItems: 'center', gap: 10 }}>
+      {/* Clean Header — zero chat icons */}
+      <div className="row between" style={{ marginBottom: 12, alignItems: 'center', gap: 10 }}>
         <div style={{ minWidth: 0 }}>
           <div className="small dim" style={{ textTransform: 'capitalize' }}>
-            {dateLabel}
+            {dateLabel} · Semana {CRISTIAN_WEEK_BRIEF.weekNumber}
           </div>
           <h1 style={{ fontSize: 24, margin: '1px 0 0', lineHeight: 1.15 }}>
-            Hola{profile.name && profile.name !== 'Atleta' ? `, ${profile.name}` : ''}
+            Hola, {profile.name || 'Cristian'}
           </h1>
         </div>
-        <div className="row" style={{ gap: 6, flexShrink: 0 }}>
-          <span className={`fj-readiness ${readiness.band}`}>
-            ● {readiness.score}/100
-          </span>
-          <button
-            type="button"
-            className="iconbtn"
-            onClick={() => nav('/forja-coach')}
-            aria-label="Hablar con Aliado"
-            style={{ color: connectedAi ? 'var(--acc-ink)' : 'var(--orange)' }}
-          >
-            <Icon name="sparkles" />
-          </button>
-        </div>
+        <span className={`fj-readiness ${readiness.band}`} style={{ flexShrink: 0 }}>
+          ● {readiness.score}/100
+        </span>
       </div>
 
-      {/* 4 Live Sensor Capsules: Scale, Watch, Phone, Optional Food */}
+      {/* Personal Note from Coach (Week 1) */}
+      <div className="fj-coach-note">
+        <div className="row between" style={{ gap: 8, alignItems: 'center' }}>
+          <div className="small" style={{ color: 'var(--acc-ink)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+            Nota de tu Coach · Semana {CRISTIAN_WEEK_BRIEF.weekNumber}
+          </div>
+          <button
+            type="button"
+            className="fj-pill"
+            style={{ fontSize: 11, padding: '3px 9px' }}
+            onClick={() => setShowBriefDetails((v) => !v)}
+          >
+            {showBriefDetails ? 'Ocultar' : 'Reglas clave'}
+          </button>
+        </div>
+        <div className="small" style={{ marginTop: 6, lineHeight: 1.45, color: 'var(--label)' }}>
+          {CRISTIAN_WEEK_BRIEF.greetingNote}
+        </div>
+        {showBriefDetails && (
+          <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div className="small muted" style={{ lineHeight: 1.4 }}>
+              🦵 <strong>Rodillas:</strong> {CRISTIAN_WEEK_BRIEF.kneeProtocolNote}
+            </div>
+            <div className="small muted" style={{ lineHeight: 1.4 }}>
+              🍽️ <strong>Tu comida real:</strong> {CRISTIAN_WEEK_BRIEF.nutritionRuleNote}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 4 Live Sensor Capsules: Scale, Watch, Steps, Cristian's Real Meal System */}
       <div className="fj-sensor-grid">
         <button
           type="button"
@@ -322,7 +374,7 @@ export default function ForjaTodayView() {
             <span>{sensors.source.weight === 'health_connect' ? 'Auto' : 'Editar'}</span>
           </span>
           <span className="fj-sensor-v">
-            {sensors.weightKg ? `${sensors.weightKg.toFixed(1)} kg` : '—'}
+            {sensors.weightKg ? `${sensors.weightKg.toFixed(1)} kg` : '150.0 kg'}
           </span>
           <span className="fj-sensor-s">
             {sensors.weightDeltaWeekKg != null
@@ -338,17 +390,18 @@ export default function ForjaTodayView() {
             openQuickSensorSheet('sleep', sensors, (p) => {
               setManualCheckin({ sleepHours: p.sleepHours, energy: p.energy });
               if (p.energy === 'baja' || (p.sleepHours && p.sleepHours < 6)) {
-                regenerateTodayPlan('Hoy dormí poco o tengo poca energía, sesión suave segura.');
+                selectCristianDayPlan(activeWeekday, 'C');
+                useUI.getState().toast('Cambiado a Plan C · Suave para cuidarte hoy');
               }
             })
           }
         >
           <span className="fj-sensor-k">
-            <span>⌚ Reloj / Sueño</span>
+            <span>⌚ Sueño</span>
             <span>{sensors.source.vitals === 'health_connect' ? 'Auto' : 'Editar'}</span>
           </span>
           <span className="fj-sensor-v">
-            {sensors.sleepHours != null ? `${sensors.sleepHours} h` : 'Toca aquí'}
+            {sensors.sleepHours != null ? `${sensors.sleepHours} h` : 'Registrar'}
           </span>
           <span className="fj-sensor-s">
             {sensors.restingHr != null
@@ -367,61 +420,69 @@ export default function ForjaTodayView() {
           }
         >
           <span className="fj-sensor-k">
-            <span>📱 Celular</span>
-            <span>Pasos</span>
+            <span>📱 Pasos</span>
+            <span>Semana</span>
           </span>
           <span className="fj-sensor-v">
             {sensors.steps != null ? sensors.steps.toLocaleString('es-CO') : '—'}
           </span>
           <span className="fj-sensor-s">
-            {recentStats.last7 > 0 ? `${recentStats.last7} entrenos / 7d` : 'Sin entrenos esta sem.'}
+            {recentStats.last7}/{profile.trainingDaysPerWeek} entrenos sem.
           </span>
         </button>
 
         <button
           type="button"
           className="fj-sensor-pill"
-          onClick={() => openForjaMealSheet('voice_text', 'almuerzo', today)}
+          onClick={() =>
+            openCristianMealSheet({
+              dateIso: today,
+              onOpenFullDiary: () => nav('/nutrition'),
+            })
+          }
         >
           <span className="fj-sensor-k">
             <span>🍽️ Comida</span>
-            <span>Opcional</span>
+            <span>1 toque</span>
           </span>
           <span className="fj-sensor-v">
-            {todayKcal > 0 ? `${todayKcal} kcal` : '+ Agregar'}
+            {todayKcal > 0 ? `${todayKcal} kcal` : '+ Registrar'}
           </span>
           <span className="fj-sensor-s">
             {todayKcal > 0
               ? `${todayProt}g / ${profile.targetProteinG}g prot`
-              : `Meta ~${profile.targetKcal} kcal`}
+              : `${profile.targetKcal} kcal · ${profile.targetProteinG}g P`}
           </span>
         </button>
       </div>
 
-      {/* Hero Proactive Card: Today's Routine chosen by Aliado */}
+      {/* Curated 5-Day SmartFit Plan Card */}
       <div className="fj-hero-card">
-        <div className="row between" style={{ gap: 8, alignItems: 'flex-start' }}>
-          <div style={{ minWidth: 0 }}>
-            <div className="small" style={{ color: 'var(--acc-ink)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Tu Agente para Hoy · ~{plan.estimatedMinutes} min
-            </div>
-            <div style={{ fontSize: 19, fontWeight: 700, marginTop: 3, lineHeight: 1.2 }}>
-              {plan.routineName.replace(/^Hoy\s*·\s*/i, '')}
-            </div>
-          </div>
-          <button
-            type="button"
-            className="iconbtn"
-            onClick={() => handleQuickAdjust('Dame otra alternativa de rutina segura para hoy.')}
-            aria-label="Cambiar rutina"
-            title="Proponer otra opción"
-          >
-            <Icon name="swap" />
-          </button>
+        {/* Lu · Ma · Mi · Ju · Vi Switcher */}
+        <div className="fj-day-pills" role="tablist" aria-label="Días de la semana">
+          {CRISTIAN_WEEK1_PLAN.map((d) => (
+            <button
+              key={d.weekday}
+              type="button"
+              role="tab"
+              aria-selected={activeWeekday === d.weekday}
+              className={'fj-day-pill' + (activeWeekday === d.weekday ? ' on' : '')}
+              onClick={() => selectCristianDayPlan(d.weekday, activeMode)}
+            >
+              {d.dayShort}
+            </button>
+          ))}
+        </div>
+
+        <div className="small" style={{ color: 'var(--acc-ink)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+          Rutina del Coach · ~{plan.estimatedMinutes} min
+        </div>
+        <div style={{ fontSize: 18.5, fontWeight: 700, marginTop: 3, lineHeight: 1.2 }}>
+          {plan.routineName}
         </div>
 
         <div className="small muted" style={{ marginTop: 6, lineHeight: 1.45 }}>
-          {readiness.reason} {plan.rationale}
+          {plan.rationale}
         </div>
 
         {plan.guardrailNote && (
@@ -436,11 +497,31 @@ export default function ForjaTodayView() {
               lineHeight: 1.35,
             }}
           >
-            {plan.guardrailNote}
+            🦵 {plan.guardrailNote}
           </div>
         )}
 
-        {/* Real openGym thumbnails — tap any exercise to watch its real MP4 animation! */}
+        {/* Plan A / Plan B Express / Plan C Suave */}
+        <div className="fj-mode-tabs" role="tablist" aria-label="Intensidad de la sesión">
+          {[
+            { id: 'A', label: 'Plan A' },
+            { id: 'B', label: 'Express' },
+            { id: 'C', label: 'Suave' },
+          ].map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              role="tab"
+              aria-selected={activeMode === m.id}
+              className={activeMode === m.id ? 'on' : ''}
+              onClick={() => selectCristianDayPlan(activeWeekday, m.id)}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Real openGym thumbnails — tap any exercise for crisp studio MP4 player */}
         <div className="fj-ex-strip">
           {plan.exercises.map((ex, idx) => (
             <button
@@ -473,44 +554,13 @@ export default function ForjaTodayView() {
           <Icon name="play" style={{ fontSize: 18 }} />
           <span>Empezar Rutina de Hoy</span>
         </button>
-
-        <div className="fj-scroll-row" style={{ marginTop: 10 }}>
-          <button
-            type="button"
-            className="fj-pill"
-            onClick={() => handleQuickAdjust('Solo tengo 25 minutos hoy, hazla rápida y segura.')}
-          >
-            ⏱️ Solo 25 min
-          </button>
-          <button
-            type="button"
-            className="fj-pill"
-            onClick={() => handleQuickAdjust('Hoy quiero trabajar pecho, hombro y brazos.')}
-          >
-            💪 Tren superior
-          </button>
-          <button
-            type="button"
-            className="fj-pill"
-            onClick={() => handleQuickAdjust('Hoy quiero trabajar espalda y postura.')}
-          >
-            🏋️ Espalda
-          </button>
-          <button
-            type="button"
-            className="fj-pill"
-            onClick={() => handleQuickAdjust('Hoy me siento cansado, dame movilidad y cardio suave.')}
-          >
-            🩹 Sesión suave
-          </button>
-        </div>
       </div>
 
-      {/* Direct bar to talk to Aliado (Voice / Photo / Text) */}
+      {/* Direct 1-tap Weekly Progress Report for your Coach (no in-app chat) */}
       <button
         type="button"
         className="card"
-        onClick={() => nav('/forja-coach')}
+        onClick={() => void handleSendReportToCoach()}
         style={{
           width: '100%',
           textAlign: 'left',
@@ -522,14 +572,14 @@ export default function ForjaTodayView() {
         }}
       >
         <span className="fj-icon-sq primary">
-          <Icon name="mic" style={{ fontSize: 18 }} />
+          <Icon name="share" style={{ fontSize: 18 }} />
         </span>
         <div style={{ minWidth: 0, flex: 1 }}>
           <div style={{ fontWeight: 700, fontSize: 14.5 }}>
-            Habla con tu Agente Aliado
+            Enviar mi progreso a mi Coach
           </div>
           <div className="small dim">
-            &ldquo;Me duele la rodilla&rdquo;, &ldquo;dame cena con lo que tengo&rdquo;, foto de plato...
+            Copia en 1 toque tu peso, entrenos y rodillas para que ajustemos la próxima semana.
           </div>
         </div>
         <Icon name="chevronRight" style={{ color: 'var(--label-2)', flexShrink: 0 }} />

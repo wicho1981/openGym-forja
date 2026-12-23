@@ -205,4 +205,59 @@ describe('Forja Nutrition, SmartFit Real-Animation IDs & Memory', () => {
     expect(low.band).toBe('naranja');
     expect(low.suggestedIntensity).toBe('suave');
   });
+
+  it('every exercise in Cristian Week 1 5-day plan maps to a real openGym MP4 and WebP file', async () => {
+    const { CRISTIAN_WEEK1_PLAN, getAllCristianExerciseIds } = await import('./athlete/cristianPlan.ts');
+    expect(CRISTIAN_WEEK1_PLAN.length).toBe(5);
+    const ids = getAllCristianExerciseIds();
+    expect(ids.length).toBeGreaterThanOrEqual(12);
+    const mediaRoot = resolve(process.cwd(), '../catalogue/media');
+    for (const id of ids) {
+      expect(EXIDX[id], `Missing Cristian exercise ${id} in EXIDX`).toBeTruthy();
+      expect(existsSync(resolve(mediaRoot, 'clip', `${id}.mp4`)), `Missing MP4 for ${id}`).toBe(true);
+      expect(existsSync(resolve(mediaRoot, 'still', `${id}.webp`)), `Missing WebP for ${id}`).toBe(true);
+    }
+  });
+
+  it('includes Cristian real meal system and builds a clean Coach weekly report', async () => {
+    const { CRISTIAN_MEAL_SYSTEM, CRISTIAN_PROFILE_DEFAULTS } = await import('./athlete/cristianProfile.ts');
+    const { buildCoachWeeklyReport } = await import('./athlete/coachReport.ts');
+    expect(CRISTIAN_MEAL_SYSTEM.some((m) => m.label.includes('arepa de tela'))).toBe(true);
+    expect(CRISTIAN_MEAL_SYSTEM.some((m) => m.label.includes('papa criolla'))).toBe(true);
+    expect(CRISTIAN_MEAL_SYSTEM.some((m) => m.label.includes('salchicha'))).toBe(true);
+
+    const report = buildCoachWeeklyReport({
+      profile: {
+        ...CRISTIAN_PROFILE_DEFAULTS,
+        configured: true,
+        updatedAt: '2026-12-22T00:00:00Z',
+      },
+      sensors: {
+        date: '2026-12-22',
+        weightKg: 149.2,
+        weightDeltaWeekKg: -0.8,
+        bodyFatPct: null,
+        sleepHours: 7.5,
+        restingHr: 68,
+        hrvMs: null,
+        steps: 6100,
+        source: { weight: 'manual', vitals: 'manual' },
+        healthConnect: { available: false, platform: null, readWeight: false, readBody: false, readVitals: false },
+      },
+      workouts: [
+        {
+          d: new Date().toISOString().slice(0, 10),
+          name: 'Lunes · Empuje',
+          notes: 'Sensación: justo',
+          entries: [{ id: '0577', sets: [{ w: 25, r: 12, done: true }] }],
+        },
+      ],
+      meals: [],
+      memories: [],
+    });
+    expect(report).toContain('Cristian');
+    expect(report).toContain('149.2 kg');
+    expect(report).toContain('0577:25kg×12');
+  });
 });
+

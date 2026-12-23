@@ -10,7 +10,7 @@ export default function ForjaNavBar() {
   const tabs = [
     { id: 'hoy', path: '/hoy', label: 'Hoy', icon: 'sparkles' },
     { id: 'entrenar', path: '/entrenar', label: 'Entrenar', icon: 'play' },
-    { id: 'cerebro', path: '/cerebro', label: 'Mi Cerebro', icon: 'gear' },
+    { id: 'cerebro', path: '/cerebro', label: 'Mi Plan', icon: 'gear' },
   ];
 
   return (

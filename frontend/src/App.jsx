@@ -118,7 +118,6 @@ const ForjaTodayView = lazyView(() => import('./forja/ForjaTodayView.jsx'))
 const ForjaTrainView = lazyView(() => import('./forja/ForjaTrainView.jsx'))
 const ForjaBrainView = lazyView(() => import('./forja/ForjaBrainView.jsx'))
 const ForjaNutritionView = lazyView(() => import('./forja/ForjaNutritionView.jsx'))
-const ForjaCoachView = lazyView(() => import('./forja/ForjaCoachView.jsx'))
 import ForjaNavBar from './forja/ForjaNavBar.jsx'
 // The app tour's overlay (components/Tour.jsx): fetched when it opens, never before.
 const loadTour = () => import('./components/Tour.jsx')
@@ -424,7 +423,7 @@ function Shell() {
       <Route path="/cerebro" element={<ForjaBrainView />} />
       <Route path="/home" element={<Home />} />
       <Route path="/nutrition" element={<ForjaNutritionView />} />
-      <Route path="/forja-coach" element={<ForjaCoachView />} />
+      <Route path="/forja-coach" element={<Navigate to="/hoy" replace />} />
       {/* A module switched off (Settings → Modules, lib/modules.js) takes its screens with it: the
           route falls through to the catch-all redirect below. The data stays where it is. */}
       {isOn(S, 'checkin') && <Route path="/checkin" element={<CheckIn />} />}
