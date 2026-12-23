@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { EXIDX } from '../lib/exercises.ts';
+import { useStore } from '../store/useStore.js';
 import { useUI } from '../store/useUI.js';
 import Icon from '../components/Icon.jsx';
 import { Thumb } from '../components/Media.jsx';
@@ -9,6 +10,7 @@ import { useForjaStore } from './useForjaStore.ts';
 import { getAlternativeExercisesFor } from './routineBuilder.ts';
 import { ForjaNumberStepper } from './ForjaWidgets.jsx';
 import { getCristianDayPlan } from './athlete/cristianPlan.ts';
+import { getMachineMemory } from './athlete/cristianProgressEngine.ts';
 import CristianExerciseMedia from './athlete/CristianExerciseMedia.jsx';
 import ExerciseFormChecklist from './athlete/ExerciseFormChecklist.jsx';
 import './forja.css';
@@ -19,13 +21,47 @@ function fmtTime(sec) {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
+function CircularCountdown({ leftSec, totalSec, color = 'var(--acc)', size = 128, subtitle }) {
+  const stroke = 7;
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const pct = totalSec > 0 ? Math.max(0.02, (totalSec - leftSec) / totalSec) : 1;
+  return (
+    <div style={{ position: 'relative', width: size, height: size, display: 'grid', placeItems: 'center' }}>
+      <svg width={size} height={size} style={{ transform: 'rotate(-90deg)' }}>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,0.09)" strokeWidth={stroke} />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke={color}
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          strokeDasharray={`${c * pct} ${c}`}
+        />
+      </svg>
+      <div style={{ position: 'absolute', textAlign: 'center' }}>
+        <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: '-0.03em', fontVariantNumeric: 'tabular-nums' }}>
+          {fmtTime(leftSec)}
+        </div>
+        {subtitle && <div className="small dim">{subtitle}</div>}
+      </div>
+    </div>
+  );
+}
+
 export default function ForjaTrainView() {
   const nav = useNavigate();
   const memories = useForjaStore((s) => s.memories);
   const todayPlan = useForjaStore((s) => s.todayPlan);
+  const machinePins = useForjaStore((s) => s.machinePins);
   const ensureTodayPlan = useForjaStore((s) => s.ensureTodayPlan);
   const swapExerciseInTodayPlan = useForjaStore((s) => s.swapExerciseInTodayPlan);
   const logCompletedForjaSession = useForjaStore((s) => s.logCompletedForjaSession);
+  const setMachinePin = useForjaStore((s) => s.setMachinePin);
+
+  const ogWorkouts = useStore((s) => s.S.workouts || []);
 
   useEffect(() => {
     ensureTodayPlan();
@@ -42,33 +78,85 @@ export default function ForjaTrainView() {
 
   const exercises = plan.exercises;
 
+  // Phase: optional 3-min warm-up -> active training -> finish (+ optional 3-min cool-down)
+  const [phase, setPhase] = useState('warmup');
+  const [warmupLeft, setWarmupLeft] = useState(180);
+  const [warmupRunning, setWarmupRunning] = useState(false);
+
+  const [cooldownLeft, setCooldownLeft] = useState(180);
+  const [cooldownRunning, setCooldownRunning] = useState(false);
+
   const [exIdx, setExIdx] = useState(0);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [restLeft, setRestLeft] = useState(0);
   const [restTotal, setRestTotal] = useState(90);
   const [doneMap, setDoneMap] = useState(() => ({}));
-  const [finishing, setFinishing] = useState(false);
   const [effort, setEffort] = useState('justo');
   const [sorenessNote, setSorenessNote] = useState('');
 
   const cur = exercises[Math.min(exIdx, Math.max(0, exercises.length - 1))];
   const completedSets = doneMap[exIdx] ?? [];
 
-  const [weightStr, setWeightStr] = useState(String(cur?.weight ?? 0));
+  const machineMem = useMemo(() => {
+    if (!cur) return null;
+    return getMachineMemory({
+      exerciseId: cur.id,
+      defaultWeightKg: cur.weight ?? 0,
+      targetSets: cur.sets,
+      targetReps: cur.reps ?? 12,
+      workouts: ogWorkouts,
+      machinePins,
+    });
+  }, [cur?.id, cur?.weight, cur?.sets, cur?.reps, ogWorkouts, machinePins]);
+
+  const [weightStr, setWeightStr] = useState(String(machineMem?.suggestedWeightKg ?? cur?.weight ?? 0));
   const [repsStr, setRepsStr] = useState(String(cur?.reps ?? 12));
 
   useEffect(() => {
     if (!cur) return;
-    setWeightStr(String(cur.weight ?? 0));
+    setWeightStr(String(machineMem?.suggestedWeightKg ?? cur.weight ?? 0));
     setRepsStr(String(cur.reps ?? 12));
-  }, [exIdx, cur?.id]);
+  }, [exIdx, cur?.id, machineMem?.suggestedWeightKg]);
 
+  // Warm-up 3:00 countdown
   useEffect(() => {
-    if (finishing) return;
+    if (phase !== 'warmup' || !warmupRunning || warmupLeft <= 0) return;
+    const t = setInterval(() => {
+      setWarmupLeft((s) => {
+        if (s <= 1) {
+          setWarmupRunning(false);
+          setPhase('train');
+          return 0;
+        }
+        return s - 1;
+      });
+    }, 1000);
+    return () => clearInterval(t);
+  }, [phase, warmupRunning, warmupLeft > 0]);
+
+  // Cool-down 3:00 countdown
+  useEffect(() => {
+    if (phase !== 'finish' || !cooldownRunning || cooldownLeft <= 0) return;
+    const t = setInterval(() => {
+      setCooldownLeft((s) => {
+        if (s <= 1) {
+          setCooldownRunning(false);
+          return 0;
+        }
+        return s - 1;
+      });
+    }, 1000);
+    return () => clearInterval(t);
+  }, [phase, cooldownRunning, cooldownLeft > 0]);
+
+  // Active session stopwatch
+  useEffect(() => {
+    if (phase !== 'train') return;
     const t = setInterval(() => setElapsedSec((s) => s + 1), 1000);
     return () => clearInterval(t);
-  }, [finishing]);
+  }, [phase]);
 
+  // 90s rest countdown
   useEffect(() => {
     if (restLeft <= 0) return;
     const t = setInterval(() => {
@@ -116,12 +204,27 @@ export default function ForjaTrainView() {
         setExIdx((i) => i + 1);
       } else {
         setRestLeft(0);
-        setFinishing(true);
+        setPhase('finish');
       }
     } else if (!cur.sec) {
       setRestTotal(90);
       setRestLeft(90);
     }
+  };
+
+  const openPinSheet = () => {
+    if (!cur) return;
+    useUI.getState().openSheet((close) => (
+      <MachinePinSheet
+        exerciseName={cur.name}
+        initialValue={machineMem?.pinNote ?? ''}
+        onSave={(val) => {
+          setMachinePin(cur.id, val);
+          close();
+        }}
+        onClose={close}
+      />
+    ));
   };
 
   const openTechniqueSheet = () => {
@@ -182,7 +285,8 @@ export default function ForjaTrainView() {
     nav('/hoy', { replace: true });
   };
 
-  if (finishing) {
+  // Optional 3-minute Warm-Up Gate (protects knees & blood pressure)
+  if (phase === 'warmup') {
     return (
       <div className="fj-ed-page">
         <div
@@ -194,12 +298,85 @@ export default function ForjaTrainView() {
             border: '1px solid rgba(255,255,255,0.06)',
           }}
         >
+          <div className="fj-ed-kicker">Rodillas y presión arterial</div>
+          <h2 style={{ fontSize: 24, fontWeight: 800, letterSpacing: '-0.03em', margin: '4px 0 4px' }}>
+            Calentamiento 3 min
+          </h2>
+          <div className="small dim" style={{ marginBottom: 18 }}>
+            Bici suave o movilidad de hombros y rodillas antes de la primera placa.
+          </div>
+
+          <div style={{ display: 'grid', placeItems: 'center', marginBottom: 20 }}>
+            <CircularCountdown leftSec={warmupLeft} totalSec={180} subtitle="Ritmo suave" />
+          </div>
+
+          <div className="fj-grid2">
+            <Button
+              variant="primary"
+              onClick={() => setWarmupRunning((v) => !v)}
+            >
+              {warmupRunning ? 'Pausar' : warmupLeft < 180 ? 'Reanudar' : 'Iniciar 3:00'}
+            </Button>
+            <Button
+              variant="tinted"
+              onClick={() => {
+                setWarmupRunning(false);
+                setPhase('train');
+              }}
+            >
+              {warmupLeft < 180 ? 'Ir a máquinas' : 'Saltar'}
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Finish Screen + Optional 3-minute Gradual Cool-Down
+  if (phase === 'finish') {
+    return (
+      <div className="fj-ed-page">
+        <div
+          className="card"
+          style={{
+            marginTop: 14,
+            padding: 20,
+            borderRadius: 24,
+            border: '1px solid rgba(255,255,255,0.06)',
+          }}
+        >
           <div className="fj-ed-kicker">Sesión lista · {fmtTime(elapsedSec)}</div>
-          <h2 style={{ fontSize: 25, fontWeight: 800, letterSpacing: '-0.03em', margin: '4px 0 6px' }}>
+          <h2 style={{ fontSize: 25, fontWeight: 800, letterSpacing: '-0.03em', margin: '4px 0 4px' }}>
             Bien hecho, Cristian
           </h2>
-          <div className="small dim" style={{ marginBottom: 16 }}>
+          <div className="small dim" style={{ marginBottom: 14 }}>
             {totalSetsDone} series completadas
+          </div>
+
+          {/* Optional 3-min gradual cool-down bar for hypertension recovery */}
+          <div
+            className="row between"
+            style={{
+              padding: '10px 12px',
+              borderRadius: 14,
+              background: 'var(--surface-2)',
+              marginBottom: 14,
+              gap: 10,
+            }}
+          >
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 13 }}>
+                Enfriamiento · {fmtTime(cooldownLeft)}
+              </div>
+              <div className="small dim">Baja el pulso gradualmente</div>
+            </div>
+            <Button
+              size="sm"
+              variant={cooldownRunning ? 'primary' : 'tinted'}
+              onClick={() => setCooldownRunning((v) => !v)}
+            >
+              {cooldownRunning ? 'Pausar' : cooldownLeft === 0 ? 'Listo' : '3:00'}
+            </Button>
           </div>
 
           <div className="fj-grid3" style={{ marginBottom: 14 }}>
@@ -264,7 +441,7 @@ export default function ForjaTrainView() {
             {cur.name}
           </div>
         </div>
-        <Button size="sm" variant="tinted" onClick={() => setFinishing(true)}>
+        <Button size="sm" variant="tinted" onClick={() => setPhase('finish')}>
           Terminar
         </Button>
       </div>
@@ -365,7 +542,7 @@ export default function ForjaTrainView() {
         </div>
       </div>
 
-      {/* Focused Set Logger */}
+      {/* Focused Set Logger + SmartFit Machine Memory & Seat/Pin Strip */}
       <div
         className="card"
         style={{
@@ -374,6 +551,41 @@ export default function ForjaTrainView() {
           border: '1px solid rgba(255,255,255,0.06)',
         }}
       >
+        {/* SmartFit Memory & Pin Bar */}
+        <div
+          className="row between"
+          style={{
+            gap: 8,
+            paddingBottom: 10,
+            marginBottom: 10,
+            borderBottom: '1px solid rgba(255,255,255,0.06)',
+          }}
+        >
+          <div className="small" style={{ minWidth: 0, fontVariantNumeric: 'tabular-nums' }}>
+            {machineMem?.hasHistory ? (
+              <>
+                <span className="dim">Última: </span>
+                <strong>{machineMem.lastLabel}</strong>
+                {machineMem.shouldIncrease && (
+                  <span style={{ color: 'var(--acc-ink)', fontWeight: 700 }}>
+                    {' '}· +{machineMem.incrementKg}kg
+                  </span>
+                )}
+              </>
+            ) : (
+              <span className="dim">Primera vez en máquina</span>
+            )}
+          </div>
+          <button
+            type="button"
+            className="fj-pill"
+            style={{ fontSize: 11, padding: '4px 9px', maxWidth: '52%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+            onClick={openPinSheet}
+          >
+            {machineMem?.pinNote ? machineMem.pinNote : '+ Ajuste SmartFit'}
+          </button>
+        </div>
+
         <div className="row between" style={{ marginBottom: 10 }}>
           <span className="small dim" style={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
             Serie {Math.min(cur.sets, completedSets.length + 1)} de {cur.sets}
@@ -444,6 +656,36 @@ export default function ForjaTrainView() {
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+function MachinePinSheet({ exerciseName, initialValue, onSave, onClose }) {
+  const [val, setVal] = useState(initialValue);
+  return (
+    <div>
+      <div className="row between" style={{ marginBottom: 8 }}>
+        <div style={{ minWidth: 0 }}>
+          <div className="fj-ed-kicker">Memoria SmartFit</div>
+          <h3 style={{ margin: '2px 0 0', letterSpacing: '-0.02em' }}>{exerciseName}</h3>
+        </div>
+        <button type="button" className="iconbtn" onClick={onClose} aria-label="Cerrar">
+          <Icon name="xmark" />
+        </button>
+      </div>
+      <div className="small dim" style={{ marginBottom: 10 }}>
+        Guarda tu posición de asiento, respaldo o rodillo para no buscarla cada día.
+      </div>
+      <input
+        className="input"
+        value={val}
+        onChange={(e) => setVal(e.target.value)}
+        placeholder="Ej: Asiento #4 · Rodillo #3"
+        style={{ marginBottom: 12 }}
+      />
+      <Button variant="primary" style={{ width: '100%' }} onClick={() => onSave(val)}>
+        Guardar ajuste
+      </Button>
     </div>
   );
 }

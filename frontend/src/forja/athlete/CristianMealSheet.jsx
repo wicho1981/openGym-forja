@@ -148,8 +148,28 @@ function CristianMealSheetBody({ dateIso, onClose, onOpenFullDiary }) {
         ))}
       </div>
 
+      {(slot === 'almuerzo' || slot === 'cena') && (
+        <div style={{ marginTop: 10 }}>
+          <Button
+            size="sm"
+            variant="primary"
+            style={{ width: '100%' }}
+            onClick={() => {
+              onClose();
+              setTimeout(() => {
+                void import('./PostMealWalkSheet.jsx').then((m) =>
+                  m.openPostMealWalkSheet(slot)
+                );
+              }, 80);
+            }}
+          >
+            Iniciar caminata 10 min post-{slot}
+          </Button>
+        </div>
+      )}
+
       {onOpenFullDiary && (
-        <div style={{ marginTop: 12 }}>
+        <div style={{ marginTop: 8 }}>
           <Button size="sm" variant="tinted" style={{ width: '100%' }} onClick={onOpenFullDiary}>
             Diario completo y lista D1 / Ara
           </Button>

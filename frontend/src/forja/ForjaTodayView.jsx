@@ -10,8 +10,10 @@ import { computeReadiness, readLiveSensors } from './sensorEngine.ts';
 import { ForjaNumberStepper } from './ForjaWidgets.jsx';
 import { CRISTIAN_WEEK1_PLAN, getCristianDayPlan } from './athlete/cristianPlan.ts';
 import { buildCoachWeeklyReport, copyCoachReportText } from './athlete/coachReport.ts';
+import { getCompletedWeekdaysThisWeek } from './athlete/cristianProgressEngine.ts';
 import CristianExerciseMedia from './athlete/CristianExerciseMedia.jsx';
 import { openCristianMealSheet } from './athlete/CristianMealSheet.jsx';
+import { openPostMealWalkSheet } from './athlete/PostMealWalkSheet.jsx';
 import ExerciseFormChecklist from './athlete/ExerciseFormChecklist.jsx';
 import { syncCristianPlanToOpenGymWidgets } from './athlete/cristianWidgetSync.ts';
 import './forja.css';
@@ -76,7 +78,7 @@ function openExercisePreviewSheet(exDraft) {
         </button>
       </div>
       <CristianExerciseMedia exerciseId={exDraft.id} exerciseName={exDraft.name} />
-      <ExerciseFormChecklist exerciseId={exDraft.id} defaultOpen />
+      <ExerciseFormChecklist exerciseId={exDraft.id} />
     </div>
   ));
 }
@@ -198,6 +200,8 @@ export default function ForjaTodayView() {
   const memories = useForjaStore((s) => s.memories);
   const manualCheckin = useForjaStore((s) => s.manualCheckin);
   const todayPlan = useForjaStore((s) => s.todayPlan);
+  const postMealWalks = useForjaStore((s) => s.postMealWalks);
+  const clinicalLogs = useForjaStore((s) => s.clinicalLogs);
   const hydrateNative = useForjaStore((s) => s.hydrateNative);
   const ensureTodayPlan = useForjaStore((s) => s.ensureTodayPlan);
   const selectCristianDayPlan = useForjaStore((s) => s.selectCristianDayPlan);
@@ -246,6 +250,15 @@ export default function ForjaTodayView() {
   const todayMeals = useMemo(() => meals.filter((m) => m.date === today), [meals, today]);
   const todayKcal = Math.round(todayMeals.reduce((a, m) => a + m.kcal, 0));
   const todayProt = Math.round(todayMeals.reduce((a, m) => a + m.proteinG, 0));
+  const todayWalksCount = useMemo(
+    () => postMealWalks.filter((w) => w.date === today).length,
+    [postMealWalks, today]
+  );
+
+  const completedWeekdays = useMemo(
+    () => getCompletedWeekdaysThisWeek(ogWorkouts, today),
+    [ogWorkouts, today]
+  );
 
   const recentStats = useMemo(() => {
     const sorted = [...ogWorkouts]
@@ -315,6 +328,8 @@ export default function ForjaTodayView() {
       workouts: ogWorkouts,
       meals,
       memories,
+      postMealWalks,
+      clinicalLogs,
     });
     const ok = await copyCoachReportText(report);
     useUI.getState().toast(ok ? 'Reporte copiado para tu Coach' : 'Abre Mi Plan para copiarlo');
@@ -361,21 +376,28 @@ export default function ForjaTodayView() {
         </button>
       </div>
 
-      {/* Minimal 5-Day Selector */}
+      {/* Minimal 5-Day Selector with Emerald Completed Dots */}
       <div className="fj-ed-days" role="tablist" aria-label="Días de entrenamiento">
-        {CRISTIAN_WEEK1_PLAN.map((d) => (
-          <button
-            key={d.weekday}
-            type="button"
-            role="tab"
-            aria-selected={activeWeekday === d.weekday}
-            className={'fj-ed-day' + (activeWeekday === d.weekday ? ' on' : '')}
-            onClick={() => selectCristianDayPlan(d.weekday, activeMode)}
-          >
-            <span>{d.dayShort}</span>
-            <span className="fj-ed-day-dot" />
-          </button>
-        ))}
+        {CRISTIAN_WEEK1_PLAN.map((d) => {
+          const isDone = completedWeekdays.has(d.weekday);
+          return (
+            <button
+              key={d.weekday}
+              type="button"
+              role="tab"
+              aria-selected={activeWeekday === d.weekday}
+              className={
+                'fj-ed-day' +
+                (activeWeekday === d.weekday ? ' on' : '') +
+                (isDone ? ' done' : '')
+              }
+              onClick={() => selectCristianDayPlan(d.weekday, activeMode)}
+            >
+              <span>{d.dayShort}</span>
+              <span className="fj-ed-day-dot" />
+            </button>
+          );
+        })}
       </div>
 
       {/* FULL-BLEED CINEMA WORKOUT HERO */}
@@ -563,8 +585,38 @@ export default function ForjaTodayView() {
         </div>
       </button>
 
-      {/* Quiet Single-Row Coach Sync Bar */}
+      {/* Clean 2-Row Daily Actions: 10m Post-Meal Walk + Weekly Coach Report */}
       <div className="fj-inset-list" style={{ marginBottom: 0 }}>
+        <button
+          type="button"
+          className="fj-inset-row"
+          onClick={() => openPostMealWalkSheet(new Date().getHours() >= 17 ? 'cena' : 'almuerzo')}
+        >
+          <div className="row" style={{ gap: 10 }}>
+            <Icon
+              name="figureRun"
+              style={{ fontSize: 17, color: todayWalksCount >= 2 ? 'var(--green)' : 'var(--acc-ink)' }}
+            />
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 14 }}>Caminata 10m post-comida</div>
+              <div className="small dim">Glucosa e hígado</div>
+            </div>
+          </div>
+          <div className="row" style={{ gap: 6 }}>
+            <span
+              className="small"
+              style={{
+                fontWeight: 800,
+                fontVariantNumeric: 'tabular-nums',
+                color: todayWalksCount >= 2 ? 'var(--green)' : 'var(--label-2)',
+              }}
+            >
+              {todayWalksCount}/2
+            </span>
+            <Icon name="chevronRight" style={{ fontSize: 15, color: 'var(--label-2)' }} />
+          </div>
+        </button>
+
         <button type="button" className="fj-inset-row" onClick={() => void handleCopyReport()}>
           <div className="row" style={{ gap: 10 }}>
             <Icon name="share" style={{ fontSize: 17, color: 'var(--acc-ink)' }} />

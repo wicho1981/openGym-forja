@@ -27,6 +27,10 @@ import {
   getCristianDayPlan,
   type PlanMode,
 } from './athlete/cristianPlan.ts';
+import type {
+  ClinicalVitalsEntry,
+  PostMealWalkEntry,
+} from './athlete/cristianProgressEngine.ts';
 import type { ManualDailyCheckin } from './sensorEngine.ts';
 import { normalizeGeminiModel } from './geminiClient.ts';
 import type { PlannedExerciseDraft } from './types.ts';
@@ -57,6 +61,9 @@ interface PersistedForjaData {
   chatMessages: CoachMessage[];
   manualCheckin: ManualDailyCheckin | null;
   todayPlan: StoredTodayPlan | null;
+  machinePins: Record<string, string>;
+  postMealWalks: PostMealWalkEntry[];
+  clinicalLogs: ClinicalVitalsEntry[];
 }
 
 function defaultProfile(): ForjaProfile {
@@ -154,6 +161,10 @@ function loadSyncInitial(): PersistedForjaData {
         chatMessages: Array.isArray(parsed.chatMessages) ? parsed.chatMessages : defaultWelcomeMessages(),
         manualCheckin: parsed.manualCheckin ?? null,
         todayPlan: needsCristianMigration ? null : (parsed.todayPlan ?? null),
+        machinePins:
+          parsed.machinePins && typeof parsed.machinePins === 'object' ? parsed.machinePins : {},
+        postMealWalks: Array.isArray(parsed.postMealWalks) ? parsed.postMealWalks : [],
+        clinicalLogs: Array.isArray(parsed.clinicalLogs) ? parsed.clinicalLogs : [],
       };
     }
   } catch {
@@ -179,6 +190,9 @@ function loadSyncInitial(): PersistedForjaData {
     chatMessages: defaultWelcomeMessages(),
     manualCheckin: null,
     todayPlan: null,
+    machinePins: {},
+    postMealWalks: [],
+    clinicalLogs: [],
   };
 }
 
@@ -305,6 +319,15 @@ interface ForjaState extends PersistedForjaData {
     effort: 'suave' | 'justo' | 'pesado';
     sorenessNote?: string;
   }) => void;
+  setMachinePin: (exerciseId: string, note: string) => void;
+  logPostMealWalk: (minutes?: number, slot?: 'almuerzo' | 'cena' | 'otro') => void;
+  logClinicalVitals: (entry: {
+    systolic?: number;
+    diastolic?: number;
+    morningEnergy?: 'agotado' | 'regular' | 'bien';
+    usedCpap?: boolean;
+    note?: string;
+  }) => void;
 }
 
 const initial = loadSyncInitial();
@@ -320,6 +343,9 @@ function snapshot(s: ForjaState): PersistedForjaData {
     chatMessages: s.chatMessages,
     manualCheckin: s.manualCheckin,
     todayPlan: s.todayPlan,
+    machinePins: s.machinePins,
+    postMealWalks: s.postMealWalks,
+    clinicalLogs: s.clinicalLogs,
   };
 }
 
@@ -359,6 +385,12 @@ export const useForjaStore = create<ForjaState>((set, get) => ({
             : s.chatMessages,
         manualCheckin: disk.manualCheckin ?? s.manualCheckin,
         todayPlan: needsCristianMigration ? s.todayPlan : (disk.todayPlan ?? s.todayPlan),
+        machinePins:
+          disk.machinePins && typeof disk.machinePins === 'object'
+            ? { ...s.machinePins, ...disk.machinePins }
+            : s.machinePins,
+        postMealWalks: Array.isArray(disk.postMealWalks) ? disk.postMealWalks : s.postMealWalks,
+        clinicalLogs: Array.isArray(disk.clinicalLogs) ? disk.clinicalLogs : s.clinicalLogs,
         hydratedNative: true,
       }));
       if (needsCristianMigration) {
@@ -367,6 +399,45 @@ export const useForjaStore = create<ForjaState>((set, get) => ({
       return;
     }
     set({ hydratedNative: true });
+  },
+
+  setMachinePin: (exerciseId, note) => {
+    const clean = note.trim();
+    set((s) => {
+      const next = { ...s.machinePins };
+      if (clean) next[exerciseId] = clean;
+      else delete next[exerciseId];
+      return { machinePins: next };
+    });
+    persistForja(snapshot(get()));
+    useUI.getState().toast(clean ? 'Ajuste de máquina guardado' : 'Ajuste borrado');
+  },
+
+  logPostMealWalk: (minutes = 10, slot = 'almuerzo') => {
+    const now = new Date();
+    const item: PostMealWalkEntry = {
+      id: `walk_${Date.now()}`,
+      date: now.toISOString().slice(0, 10),
+      time: now.toTimeString().slice(0, 5),
+      minutes: Math.max(1, Math.round(minutes)),
+      slot,
+    };
+    set((s) => ({ postMealWalks: [item, ...s.postMealWalks].slice(0, 120) }));
+    persistForja(snapshot(get()));
+    useUI.getState().toast(`Caminata de ${item.minutes} min registrada`);
+  },
+
+  logClinicalVitals: (entry) => {
+    const now = new Date();
+    const item: ClinicalVitalsEntry = {
+      id: `clin_${Date.now()}`,
+      date: now.toISOString().slice(0, 10),
+      time: now.toTimeString().slice(0, 5),
+      ...entry,
+    };
+    set((s) => ({ clinicalLogs: [item, ...s.clinicalLogs].slice(0, 120) }));
+    persistForja(snapshot(get()));
+    useUI.getState().toast('Registro de salud guardado');
   },
 
   setManualCheckin: (patch) => {

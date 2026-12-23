@@ -272,5 +272,61 @@ describe('Forja Nutrition, SmartFit Real-Animation IDs & Memory', () => {
     expect(report).toContain('149.2 kg');
     expect(report).toContain('0577:25kg×12');
   });
+
+  it('computes SmartFit machine memory + double progression, 7-day weight trend, and BP classification', async () => {
+    const {
+      classifyBloodPressure,
+      computeWeightTrend,
+      getCompletedWeekdaysThisWeek,
+      getMachineMemory,
+    } = await import('./athlete/cristianProgressEngine.ts');
+
+    const mem = getMachineMemory({
+      exerciseId: '0577',
+      defaultWeightKg: 25,
+      targetSets: 3,
+      targetReps: 12,
+      workouts: [
+        {
+          d: '2026-12-22',
+          entries: [
+            {
+              id: '0577',
+              sets: [
+                { w: 25, r: 12, done: true },
+                { w: 25, r: 12, done: true },
+                { w: 25, r: 12, done: true },
+              ],
+            },
+          ],
+        },
+      ],
+      machinePins: { '0577': 'Asiento #4' },
+    });
+    expect(mem.hasHistory).toBe(true);
+    expect(mem.shouldIncrease).toBe(true);
+    expect(mem.suggestedWeightKg).toBe(30);
+    expect(mem.pinNote).toBe('Asiento #4');
+
+    const doneDays = getCompletedWeekdaysThisWeek(
+      [{ d: '2026-12-21' }, { d: '2026-12-23' }],
+      '2026-12-23'
+    );
+    expect(doneDays.has(1)).toBe(true); // Mon
+    expect(doneDays.has(3)).toBe(true); // Wed
+    expect(doneDays.has(2)).toBe(false);
+
+    const trend = computeWeightTrend(
+      [
+        { date: '2026-12-18', weightKg: 150.0 },
+        { date: '2026-12-20', weightKg: 149.4 },
+        { date: '2026-12-22', weightKg: 149.9 }, // water spike
+      ],
+      150
+    );
+    expect(trend.latestAvg7Kg).toBeLessThan(150.0);
+    expect(classifyBloodPressure(126, 78)?.tone).toBe('green');
+    expect(classifyBloodPressure(145, 92)?.tone).toBe('red');
+  });
 });
 

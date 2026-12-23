@@ -5,6 +5,7 @@ import { useUI } from '../store/useUI.js';
 import Icon from '../components/Icon.jsx';
 import { Button } from '../components/ui.jsx';
 import { getOpenGymWeights, useForjaStore } from './useForjaStore.ts';
+import { ForjaNumberStepper } from './ForjaWidgets.jsx';
 import {
   connectAllAndroidSensors,
   openSensorSettings,
@@ -23,12 +24,244 @@ import {
   CRISTIAN_SCIENCE_PILLARS,
 } from './athlete/cristianScience.ts';
 import {
+  classifyBloodPressure,
+  computeWeightTrend,
+} from './athlete/cristianProgressEngine.ts';
+import {
   applyCristianNotifications,
   loadNotificationPrefs,
   sendTestCristianNotification,
 } from './athlete/cristianNotifications.ts';
 import { syncCristianPlanToOpenGymWidgets } from './athlete/cristianWidgetSync.ts';
 import './forja.css';
+
+function WeightTrendSparkline({ points }) {
+  const w = 280;
+  const h = 54;
+  const padX = 6;
+  const padY = 8;
+
+  if (!points || points.length === 0) return null;
+
+  // Duplicate single point cleanly into a flat baseline so sparkline always looks deliberate
+  const list = points.length === 1 ? [points[0], points[0]] : points;
+  const vals = list.flatMap((p) => [p.rawKg, p.avg7Kg]);
+  const minV = Math.min(...vals) - 0.5;
+  const maxV = Math.max(...vals) + 0.5;
+  const span = Math.max(1, maxV - minV);
+
+  const toX = (i) => padX + (i / Math.max(1, list.length - 1)) * (w - padX * 2);
+  const toY = (v) => padY + (1 - (v - minV) / span) * (h - padY * 2);
+
+  const avgPath = list
+    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${toX(i).toFixed(1)} ${toY(p.avg7Kg).toFixed(1)}`)
+    .join(' ');
+  const areaPath = `${avgPath} L ${toX(list.length - 1).toFixed(1)} ${h} L ${toX(0).toFixed(1)} ${h} Z`;
+  const lastX = toX(list.length - 1);
+  const lastY = toY(list[list.length - 1].avg7Kg);
+
+  return (
+    <svg
+      viewBox={`0 0 ${w} ${h}`}
+      style={{ width: '100%', height: 54, display: 'block', marginBottom: 14 }}
+      aria-label="Tendencia de peso de 7 días"
+    >
+      <defs>
+        <linearGradient id="fjTrendFill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="var(--acc)" stopOpacity="0.26" />
+          <stop offset="100%" stopColor="var(--acc)" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={areaPath} fill="url(#fjTrendFill)" />
+      {list.map((p, i) => (
+        <circle
+          key={`${p.date}_${i}`}
+          cx={toX(i)}
+          cy={toY(p.rawKg)}
+          r={2}
+          fill="rgba(255,255,255,0.28)"
+        />
+      ))}
+      <path
+        d={avgPath}
+        fill="none"
+        stroke="var(--acc)"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx={lastX} cy={lastY} r={4} fill="var(--acc)" />
+    </svg>
+  );
+}
+
+function ClinicalVitalsSheet({ onClose }) {
+  const clinicalLogs = useForjaStore((s) => s.clinicalLogs);
+  const logClinicalVitals = useForjaStore((s) => s.logClinicalVitals);
+
+  const latestBp = clinicalLogs.find((c) => c.systolic && c.diastolic);
+  const [sysStr, setSysStr] = useState(String(latestBp?.systolic ?? 130));
+  const [diaStr, setDiaStr] = useState(String(latestBp?.diastolic ?? 84));
+  const [includeBp, setIncludeBp] = useState(true);
+  const [energy, setEnergy] = useState('regular');
+  const [usedCpap, setUsedCpap] = useState(false);
+
+  const sysNum = parseInt(sysStr, 10);
+  const diaNum = parseInt(diaStr, 10);
+  const bpClass = includeBp ? classifyBloodPressure(sysNum, diaNum) : null;
+
+  return (
+    <div>
+      <div className="row between" style={{ marginBottom: 12 }}>
+        <div>
+          <div className="fj-ed-kicker">Historial médico</div>
+          <h3 style={{ margin: '2px 0 0', letterSpacing: '-0.02em' }}>Presión y apnea</h3>
+        </div>
+        <button type="button" className="iconbtn" onClick={onClose} aria-label="Cerrar">
+          <Icon name="xmark" />
+        </button>
+      </div>
+
+      <label
+        className="row between"
+        style={{
+          padding: '8px 12px',
+          borderRadius: 12,
+          background: 'var(--surface-2)',
+          marginBottom: 10,
+          fontSize: 13,
+          fontWeight: 600,
+        }}
+      >
+        <span>Registrar tensión arterial</span>
+        <input
+          type="checkbox"
+          checked={includeBp}
+          onChange={(e) => setIncludeBp(e.target.checked)}
+        />
+      </label>
+
+      {includeBp && (
+        <>
+          <div className="fj-grid2" style={{ marginBottom: 8 }}>
+            <ForjaNumberStepper
+              label="Sistólica"
+              unit="mmHg"
+              value={sysStr}
+              onChange={setSysStr}
+              step={2}
+              min={80}
+              max={230}
+            />
+            <ForjaNumberStepper
+              label="Diastólica"
+              unit="mmHg"
+              value={diaStr}
+              onChange={setDiaStr}
+              step={2}
+              min={50}
+              max={150}
+            />
+          </div>
+          {bpClass && (
+            <div
+              className="small"
+              style={{
+                marginBottom: 12,
+                fontWeight: 700,
+                color:
+                  bpClass.tone === 'green'
+                    ? 'var(--green)'
+                    : bpClass.tone === 'orange'
+                      ? 'var(--orange)'
+                      : 'var(--red)',
+              }}
+            >
+              {bpClass.label}
+            </div>
+          )}
+        </>
+      )}
+
+      <div className="small dim" style={{ fontWeight: 700, marginBottom: 6 }}>
+        ¿Cómo amaneciste hoy? (Apnea)
+      </div>
+      <div className="fj-grid3" style={{ marginBottom: 10 }}>
+        {[
+          { id: 'agotado', label: 'Agotado' },
+          { id: 'regular', label: 'Regular' },
+          { id: 'bien', label: 'Descansado' },
+        ].map((o) => (
+          <button
+            key={o.id}
+            type="button"
+            className={'fj-pill' + (energy === o.id ? ' on' : '')}
+            style={{ justifyContent: 'center', padding: '9px 6px' }}
+            onClick={() => setEnergy(o.id)}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+
+      <label
+        className="row between"
+        style={{
+          padding: '8px 12px',
+          borderRadius: 12,
+          background: 'var(--surface-2)',
+          marginBottom: 14,
+          fontSize: 13,
+          fontWeight: 600,
+        }}
+      >
+        <span>Usé CPAP anoche</span>
+        <input
+          type="checkbox"
+          checked={usedCpap}
+          onChange={(e) => setUsedCpap(e.target.checked)}
+        />
+      </label>
+
+      <Button
+        variant="primary"
+        style={{ width: '100%', marginBottom: clinicalLogs.length > 0 ? 14 : 0 }}
+        onClick={() => {
+          logClinicalVitals({
+            ...(includeBp && Number.isFinite(sysNum) && Number.isFinite(diaNum)
+              ? { systolic: sysNum, diastolic: diaNum }
+              : {}),
+            morningEnergy: energy,
+            usedCpap,
+          });
+          onClose();
+        }}
+      >
+        Guardar registro
+      </Button>
+
+      {clinicalLogs.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div className="small dim" style={{ fontWeight: 700 }}>
+            Últimos registros
+          </div>
+          {clinicalLogs.slice(0, 5).map((c) => (
+            <div key={c.id} className="fj-item-row" style={{ fontSize: 12.5 }}>
+              <span className="dim" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                {c.date.slice(5)} · {c.time}
+              </span>
+              <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                {c.systolic && c.diastolic ? `${c.systolic}/${c.diastolic}` : '—'}
+                {c.morningEnergy ? ` · ${c.morningEnergy}` : ''}
+                {c.usedCpap ? ' · CPAP' : ''}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function NotificationsAndWidgetsSheet({ initialPrefs, weightKg, onSaved, onClose }) {
   const [prefs, setPrefs] = useState(initialPrefs);
@@ -229,6 +462,8 @@ export default function ForjaBrainView() {
   const meals = useForjaStore((s) => s.meals);
   const memories = useForjaStore((s) => s.memories);
   const manualCheckin = useForjaStore((s) => s.manualCheckin);
+  const postMealWalks = useForjaStore((s) => s.postMealWalks);
+  const clinicalLogs = useForjaStore((s) => s.clinicalLogs);
   const hydrateNative = useForjaStore((s) => s.hydrateNative);
 
   const ogWorkouts = useStore((s) => s.S.workouts || []);
@@ -238,9 +473,9 @@ export default function ForjaBrainView() {
 
   const [sensors, setSensors] = useState(null);
   const [syncing, setSyncing] = useState(false);
-  const [mediaStatus, setMediaStatus] = useState({ cachedCount: 0, totalCount: 18, ready: false });
+  const [mediaStatus, setMediaStatus] = useState({ cachedCount: 0, totalCount: 19, ready: false });
   const [downloadingMedia, setDownloadingMedia] = useState(false);
-  const [downloadProgress, setDownloadProgress] = useState({ done: 0, total: 18 });
+  const [downloadProgress, setDownloadProgress] = useState({ done: 0, total: 19 });
   const [notifPrefs, setNotifPrefs] = useState(() => loadNotificationPrefs());
 
   const refreshSensorsState = async () => {
@@ -277,8 +512,10 @@ export default function ForjaBrainView() {
       workouts: ogWorkouts,
       meals,
       memories,
+      postMealWalks,
+      clinicalLogs,
     });
-  }, [profile, sensors, ogWorkouts, meals, memories, manualCheckin, today]);
+  }, [profile, sensors, ogWorkouts, meals, memories, postMealWalks, clinicalLogs, manualCheckin, today]);
 
   const todayProt = useMemo(
     () => Math.round(meals.filter((m) => m.date === today).reduce((a, m) => a + m.proteinG, 0)),
@@ -286,12 +523,20 @@ export default function ForjaBrainView() {
   );
 
   const curWeight = sensors?.weightKg ?? profile.currentWeightKg;
+  const weightTrend = useMemo(
+    () => computeWeightTrend(getOpenGymWeights(curWeight), curWeight),
+    [ogWeights.length, curWeight]
+  );
+
+  const latestClinical = clinicalLogs[0] ?? null;
+  const clinicalSub = latestClinical
+    ? `${latestClinical.systolic && latestClinical.diastolic ? `${latestClinical.systolic}/${latestClinical.diastolic} mmHg` : 'Apnea'}${
+        latestClinical.morningEnergy ? ` · ${latestClinical.morningEnergy}` : ''
+      }`
+    : 'Registrar toma y fatiga';
+
   const hc = sensors?.healthConnect;
   const hcConnected = Boolean(hc?.readWeight || hc?.readVitals);
-  const weightPct = Math.max(
-    4,
-    Math.min(100, Math.round(((profile.startWeightKg - curWeight) / Math.max(1, profile.startWeightKg - profile.goalWeightKg)) * 100))
-  );
 
   const handleCopyReport = async () => {
     const ok = await copyCoachReportText(weeklyReport);
@@ -338,7 +583,7 @@ export default function ForjaBrainView() {
 
   const handleDownloadOffline = async () => {
     setDownloadingMedia(true);
-    setDownloadProgress({ done: 0, total: mediaStatus.totalCount || 18 });
+    setDownloadProgress({ done: 0, total: mediaStatus.totalCount || 19 });
     try {
       const res = await downloadCristianAnimationsOffline((done, total) => {
         setDownloadProgress({ done, total });
@@ -367,7 +612,7 @@ export default function ForjaBrainView() {
     }
   };
 
-  const openClinicalSheet = () => {
+  const openClinicalProtocolSheet = () => {
     useUI.getState().openSheet((close) => (
       <div>
         <div className="row between" style={{ marginBottom: 12 }}>
@@ -453,7 +698,7 @@ export default function ForjaBrainView() {
         </button>
       </div>
 
-      {/* Minimal Weight Trajectory + 1-Tap Coach Report */}
+      {/* Minimal 7-Day Weight Trend + 1-Tap Coach Report */}
       <div
         className="card"
         style={{
@@ -463,9 +708,14 @@ export default function ForjaBrainView() {
           marginBottom: 14,
         }}
       >
-        <div className="row between" style={{ alignItems: 'baseline', gap: 8, marginBottom: 10 }}>
+        <div className="row between" style={{ alignItems: 'baseline', gap: 8, marginBottom: 8 }}>
           <div style={{ minWidth: 0 }}>
-            <div className="fj-ed-kicker">Trayectoria</div>
+            <div className="fj-ed-kicker">
+              Tendencia 7d · {weightTrend.latestAvg7Kg.toFixed(1)} kg
+              {weightTrend.deltaAvgKg != null
+                ? ` (${weightTrend.deltaAvgKg > 0 ? '+' : ''}${weightTrend.deltaAvgKg})`
+                : ''}
+            </div>
             <div
               style={{
                 fontSize: 25,
@@ -485,18 +735,16 @@ export default function ForjaBrainView() {
             className="small dim"
             style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', flexShrink: 0 }}
           >
-            {profile.targetKcal} kcal · {profile.targetProteinG}g P
+            {profile.targetKcal} · {profile.targetProteinG}g P
           </span>
         </div>
 
-        <div className="fj-bar-track" style={{ height: 6, marginBottom: 16 }}>
-          <div className="fj-bar-fill" style={{ width: `${weightPct}%`, background: 'var(--acc)' }} />
-        </div>
+        <WeightTrendSparkline points={weightTrend.points} />
 
         <div className="row" style={{ gap: 8 }}>
           <button type="button" className="fj-cta-big" style={{ flex: 1, minHeight: 46, fontSize: 14.5 }} onClick={() => void handleCopyReport()}>
             <Icon name="share" style={{ fontSize: 16 }} />
-            <span>Copiar reporte al Coach</span>
+            <span>Enviar al Coach</span>
           </button>
           <Button size="sm" variant="tinted" style={{ height: 46, padding: '0 14px' }} onClick={openReportSheet}>
             Ver
@@ -504,7 +752,7 @@ export default function ForjaBrainView() {
         </div>
       </div>
 
-      {/* 2x2 Clean Action Tiles — zero text clutter */}
+      {/* 2x2 Clean Action Tiles */}
       <div className="fj-tile-grid">
         <button
           type="button"
@@ -591,9 +839,23 @@ export default function ForjaBrainView() {
         </button>
       </div>
 
-      {/* Clean iOS Inset Grouped List (Progressive Disclosure) */}
+      {/* Clean iOS Inset Grouped List */}
       <div className="fj-inset-list">
-        <button type="button" className="fj-inset-row" onClick={openClinicalSheet}>
+        <button
+          type="button"
+          className="fj-inset-row"
+          onClick={() =>
+            useUI.getState().openSheet((close) => <ClinicalVitalsSheet onClose={close} />)
+          }
+        >
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 14.5 }}>Presión y apnea</div>
+            <div className="small dim">{clinicalSub}</div>
+          </div>
+          <Icon name="chevronRight" style={{ fontSize: 15, color: 'var(--label-2)' }} />
+        </button>
+
+        <button type="button" className="fj-inset-row" onClick={openClinicalProtocolSheet}>
           <div>
             <div style={{ fontWeight: 700, fontSize: 14.5 }}>Protocolo médico</div>
             <div className="small dim">Apnea · Presión · Glucosa · Hígado</div>
