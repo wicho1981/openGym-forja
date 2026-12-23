@@ -6,7 +6,7 @@ import Icon from '../components/Icon.jsx';
 import { Thumb } from '../components/Media.jsx';
 import { Button } from '../components/ui.jsx';
 import { useForjaStore } from './useForjaStore.ts';
-import { getAlternativeExercisesFor, getExerciseTip } from './routineBuilder.ts';
+import { getAlternativeExercisesFor } from './routineBuilder.ts';
 import { ForjaNumberStepper } from './ForjaWidgets.jsx';
 import { getCristianDayPlan } from './athlete/cristianPlan.ts';
 import CristianExerciseMedia from './athlete/CristianExerciseMedia.jsx';
@@ -45,7 +45,8 @@ export default function ForjaTrainView() {
   const [exIdx, setExIdx] = useState(0);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [restLeft, setRestLeft] = useState(0);
-  const [doneMap, setDoneMap] = useState(() => ({})); // { [idx]: Array<{weight, reps, sec}> }
+  const [restTotal, setRestTotal] = useState(90);
+  const [doneMap, setDoneMap] = useState(() => ({}));
   const [finishing, setFinishing] = useState(false);
   const [effort, setEffort] = useState('justo');
   const [sorenessNote, setSorenessNote] = useState('');
@@ -62,14 +63,12 @@ export default function ForjaTrainView() {
     setRepsStr(String(cur.reps ?? 12));
   }, [exIdx, cur?.id]);
 
-  // Session stopwatch
   useEffect(() => {
     if (finishing) return;
     const t = setInterval(() => setElapsedSec((s) => s + 1), 1000);
     return () => clearInterval(t);
   }, [finishing]);
 
-  // Rest countdown
   useEffect(() => {
     if (restLeft <= 0) return;
     const t = setInterval(() => {
@@ -108,18 +107,39 @@ export default function ForjaTrainView() {
       // ignore
     }
 
-    // 90s recovery between sets supports safe blood-pressure normalization (hypertension protocol)
     if (nextForCur.length >= cur.sets) {
       if (exIdx < exercises.length - 1) {
-        setRestLeft(cur.sec ? 0 : 90);
+        if (!cur.sec) {
+          setRestTotal(90);
+          setRestLeft(90);
+        }
         setExIdx((i) => i + 1);
       } else {
         setRestLeft(0);
         setFinishing(true);
       }
-    } else {
-      setRestLeft(cur.sec ? 0 : 90);
+    } else if (!cur.sec) {
+      setRestTotal(90);
+      setRestLeft(90);
     }
+  };
+
+  const openTechniqueSheet = () => {
+    if (!cur) return;
+    useUI.getState().openSheet((close) => (
+      <div>
+        <div className="row between" style={{ marginBottom: 12 }}>
+          <div style={{ minWidth: 0 }}>
+            <div className="fj-ed-kicker">Guía de técnica</div>
+            <h3 style={{ margin: '2px 0 0', letterSpacing: '-0.02em' }}>{cur.name}</h3>
+          </div>
+          <button type="button" className="iconbtn" onClick={close} aria-label="Cerrar">
+            <Icon name="xmark" />
+          </button>
+        </div>
+        <ExerciseFormChecklist exerciseId={cur.id} />
+      </div>
+    ));
   };
 
   const openSwapSheet = () => {
@@ -164,30 +184,35 @@ export default function ForjaTrainView() {
 
   if (finishing) {
     return (
-      <div className="fj-v3-page">
-        <div className="fj-hero-card" style={{ marginTop: 16 }}>
-          <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--acc-ink)', textTransform: 'uppercase' }}>
-            Sesión terminada · {fmtTime(elapsedSec)}
-          </div>
-          <h2 style={{ fontSize: 22, margin: '6px 0 4px' }}>¡Bien hecho, Cristian!</h2>
-          <div className="small muted" style={{ marginBottom: 14 }}>
-            Completaste <strong>{totalSetsDone} series</strong>. Marca en 5 segundos cómo la sentiste para que tu Coach ajuste tus pesos la próxima semana:
+      <div className="fj-ed-page">
+        <div
+          className="card"
+          style={{
+            marginTop: 18,
+            padding: 20,
+            borderRadius: 24,
+            border: '1px solid rgba(255,255,255,0.06)',
+          }}
+        >
+          <div className="fj-ed-kicker">Sesión lista · {fmtTime(elapsedSec)}</div>
+          <h2 style={{ fontSize: 25, fontWeight: 800, letterSpacing: '-0.03em', margin: '4px 0 6px' }}>
+            Bien hecho, Cristian
+          </h2>
+          <div className="small dim" style={{ marginBottom: 16 }}>
+            {totalSetsDone} series completadas
           </div>
 
-          <div className="small muted" style={{ fontWeight: 600, marginBottom: 6 }}>
-            ¿Cómo estuvo la exigencia?
-          </div>
           <div className="fj-grid3" style={{ marginBottom: 14 }}>
             {[
-              { id: 'suave', label: '😌 Suave' },
-              { id: 'justo', label: '💪 Justo' },
-              { id: 'pesado', label: '🥵 Pesado' },
+              { id: 'suave', label: 'Suave' },
+              { id: 'justo', label: 'Justo' },
+              { id: 'pesado', label: 'Pesado' },
             ].map((o) => (
               <button
                 key={o.id}
                 type="button"
                 className={'fj-pill' + (effort === o.id ? ' on' : '')}
-                style={{ justifyContent: 'center', padding: '10px 6px' }}
+                style={{ justifyContent: 'center', padding: '11px 6px' }}
                 onClick={() => setEffort(o.id)}
               >
                 {o.label}
@@ -195,20 +220,17 @@ export default function ForjaTrainView() {
             ))}
           </div>
 
-          <div className="small muted" style={{ fontWeight: 600, marginBottom: 6 }}>
-            ¿Alguna molestia en rodillas u otra zona? (opcional)
-          </div>
           <input
             className="input"
             value={sorenessNote}
             onChange={(e) => setSorenessNote(e.target.value)}
-            placeholder="Ej: rodillas al 100% / molestia leve en prensa"
+            placeholder="Nota opcional (rodillas, energía...)"
             style={{ marginBottom: 14 }}
           />
 
           <button type="button" className="fj-cta-big" onClick={handleFinishSave}>
             <Icon name="check" style={{ fontSize: 18 }} />
-            <span>Guardar sesión y volver a Hoy</span>
+            <span>Guardar sesión</span>
           </button>
         </div>
       </div>
@@ -217,16 +239,29 @@ export default function ForjaTrainView() {
 
   if (!cur) return null;
 
+  const restPct = restTotal > 0 ? Math.max(0, restLeft / restTotal) : 0;
+  const r = 18;
+  const c = 2 * Math.PI * r;
+
   return (
-    <div className="fj-v3-page">
-      {/* Minimal focused top bar */}
+    <div className="fj-ed-page">
+      {/* Minimal Top Bar */}
       <div className="row between" style={{ marginBottom: 10, gap: 8 }}>
         <div style={{ minWidth: 0 }}>
-          <div className="small" style={{ color: 'var(--acc-ink)', fontWeight: 700 }}>
-            Ejercicio {exIdx + 1} de {exercises.length} · {fmtTime(elapsedSec)}
+          <div className="fj-ed-kicker">
+            {exIdx + 1} de {exercises.length} · {fmtTime(elapsedSec)}
           </div>
-          <div className="small dim" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {plan.routineName}
+          <div
+            style={{
+              fontSize: 16,
+              fontWeight: 800,
+              letterSpacing: '-0.02em',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+          >
+            {cur.name}
           </div>
         </div>
         <Button size="sm" variant="tinted" onClick={() => setFinishing(true)}>
@@ -234,7 +269,7 @@ export default function ForjaTrainView() {
         </Button>
       </div>
 
-      {/* Progress bars */}
+      {/* Hairline Progress Segments */}
       <div style={{ display: 'flex', gap: 4, marginBottom: 12 }}>
         {exercises.map((e, i) => {
           const done = (doneMap[i]?.length ?? 0) >= e.sets;
@@ -246,32 +281,63 @@ export default function ForjaTrainView() {
               aria-label={`Ejercicio ${i + 1}`}
               style={{
                 flex: 1,
-                height: 6,
+                height: 4,
                 borderRadius: 999,
                 background: done
                   ? 'var(--green)'
                   : i === exIdx
                     ? 'var(--acc)'
-                    : 'var(--surface-3)',
+                    : 'rgba(255,255,255,0.12)',
               }}
             />
           );
         })}
       </div>
 
-      {/* Automatic Rest Countdown Banner */}
+      {/* Circular 90s Rest Timer */}
       {restLeft > 0 && (
-        <div className="fj-rest-banner row between">
-          <div>
-            <div className="small" style={{ color: 'var(--acc-ink)', fontWeight: 700 }}>
-              Descanso sugerido
+        <div
+          className="row between"
+          style={{
+            padding: '10px 14px',
+            borderRadius: 18,
+            background: 'var(--surface)',
+            border: '1px solid rgba(255,255,255,0.08)',
+            marginBottom: 10,
+          }}
+        >
+          <div className="row" style={{ gap: 11 }}>
+            <div style={{ position: 'relative', width: 42, height: 42, display: 'grid', placeItems: 'center' }}>
+              <svg width={42} height={42} style={{ transform: 'rotate(-90deg)' }}>
+                <circle cx={21} cy={21} r={r} fill="none" stroke="rgba(255,255,255,0.1)" strokeWidth={3.5} />
+                <circle
+                  cx={21}
+                  cy={21}
+                  r={r}
+                  fill="none"
+                  stroke="var(--acc)"
+                  strokeWidth={3.5}
+                  strokeLinecap="round"
+                  strokeDasharray={`${c * restPct} ${c}`}
+                />
+              </svg>
+              <span style={{ position: 'absolute', fontSize: 11, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>
+                {fmtTime(restLeft)}
+              </span>
             </div>
-            <div style={{ fontSize: 22, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>
-              {fmtTime(restLeft)}
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 13.5 }}>Descanso</div>
+              <div className="small dim">Respira profundo</div>
             </div>
           </div>
           <div className="row" style={{ gap: 6 }}>
-            <Button size="sm" onClick={() => setRestLeft((r) => r + 30)}>
+            <Button
+              size="sm"
+              onClick={() => {
+                setRestTotal((t) => t + 30);
+                setRestLeft((l) => l + 30);
+              }}
+            >
               +30s
             </Button>
             <Button size="sm" variant="primary" onClick={() => setRestLeft(0)}>
@@ -281,34 +347,36 @@ export default function ForjaTrainView() {
         </div>
       )}
 
-      {/* Crisp Studio openGym MP4 animation + offline cache + HD Video link */}
+      {/* Crisp Studio openGym MP4 Player */}
       <CristianExerciseMedia exerciseId={cur.id} exerciseName={cur.name} />
 
-      <div className="card" style={{ marginBottom: 10 }}>
-        <div className="row between" style={{ gap: 8, alignItems: 'flex-start' }}>
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <h2 style={{ fontSize: 19, margin: 0, lineHeight: 1.2 }}>{cur.name}</h2>
-            <div
-              className="small"
-              style={{
-                marginTop: 6,
-                padding: '6px 9px',
-                borderRadius: 10,
-                background: 'color-mix(in srgb, var(--acc) 13%, transparent)',
-                color: 'var(--label)',
-                lineHeight: 1.35,
-              }}
-            >
-              💨 <strong>Respira continuo:</strong> exhala al hacer fuerza, inhala al volver (nunca aguantes el aire).
-            </div>
-            <ExerciseFormChecklist key={cur.id} exerciseId={cur.id} />
+      {/* Animated Anti-Hypertension Breathing Pacer */}
+      <div className="fj-breath-bar">
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--label)' }}>
+            Exhala al empujar · Inhala al volver
+          </div>
+          <div className="small dim" style={{ fontSize: 11 }}>
+            Tempo 2-1-3 · Sin aguantar el aire
           </div>
         </div>
+        <div className="fj-breath-track" aria-hidden="true">
+          <div className="fj-breath-pulse" />
+        </div>
+      </div>
 
-        {/* Set indicator dots */}
-        <div className="row between" style={{ marginTop: 12, marginBottom: 10 }}>
-          <span className="small muted" style={{ fontWeight: 600 }}>
-            Series completadas: {completedSets.length} / {cur.sets}
+      {/* Focused Set Logger */}
+      <div
+        className="card"
+        style={{
+          marginBottom: 10,
+          borderRadius: 22,
+          border: '1px solid rgba(255,255,255,0.06)',
+        }}
+      >
+        <div className="row between" style={{ marginBottom: 10 }}>
+          <span className="small dim" style={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+            Serie {Math.min(cur.sets, completedSets.length + 1)} de {cur.sets}
           </span>
           <span className="fj-dots">
             {Array.from({ length: cur.sets }).map((_, i) => (
@@ -344,29 +412,34 @@ export default function ForjaTrainView() {
           <Icon name="check" style={{ fontSize: 18 }} />
           <span>
             {cur.sec
-              ? `Completar ${Math.round(cur.sec / 60)} min`
-              : `Serie ${Math.min(cur.sets, completedSets.length + 1)} de ${cur.sets} lista`}
+              ? `Listo (${Math.round(cur.sec / 60)} min)`
+              : `Serie ${Math.min(cur.sets, completedSets.length + 1)} lista`}
           </span>
         </button>
 
-        <div className="fj-grid2" style={{ marginTop: 10 }}>
-          <Button size="sm" icon="swap" style={{ whiteSpace: 'nowrap' }} onClick={openSwapSheet}>
-            Cambiar ej.
-          </Button>
-          <div className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
+        <div className="row between" style={{ marginTop: 10, gap: 6 }}>
+          <div className="row" style={{ gap: 6 }}>
+            <Button size="sm" icon="help" onClick={openTechniqueSheet}>
+              Técnica
+            </Button>
+            <Button size="sm" icon="swap" onClick={openSwapSheet}>
+              Cambiar
+            </Button>
+          </div>
+          <div className="row" style={{ gap: 6 }}>
             <Button
               size="sm"
               disabled={exIdx === 0}
               onClick={() => setExIdx((i) => Math.max(0, i - 1))}
             >
-              Ant.
+              <Icon name="chevronLeft" style={{ fontSize: 14 }} />
             </Button>
             <Button
               size="sm"
               disabled={exIdx >= exercises.length - 1}
               onClick={() => setExIdx((i) => Math.min(exercises.length - 1, i + 1))}
             >
-              Sig.
+              <Icon name="chevronRight" style={{ fontSize: 14 }} />
             </Button>
           </div>
         </div>
@@ -379,20 +452,20 @@ function SwapExerciseSheet({ current, alternatives, onPick, onClose }) {
   const [note, setNote] = useState('');
   return (
     <div>
-      <div className="row between" style={{ marginBottom: 4 }}>
-        <h3 style={{ margin: 0 }}>Cambiar {current.name}</h3>
+      <div className="row between" style={{ marginBottom: 8 }}>
+        <h3 style={{ margin: 0 }}>Cambiar máquina</h3>
         <button type="button" className="iconbtn" onClick={onClose} aria-label="Cerrar">
           <Icon name="xmark" />
         </button>
       </div>
       <div className="small dim" style={{ marginBottom: 10 }}>
-        Elige un reemplazo seguro con animación real. Si te molestó algo, anótalo para tu reporte al Coach.
+        Reemplazo para {current.name}
       </div>
       <input
         className="input"
         value={note}
         onChange={(e) => setNote(e.target.value)}
-        placeholder="Opcional: Ej. Máquina ocupada o molestia en rodilla"
+        placeholder="Motivo opcional (máquina ocupada, rodilla...)"
         style={{ marginBottom: 10, fontSize: 13 }}
       />
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -405,12 +478,12 @@ function SwapExerciseSheet({ current, alternatives, onPick, onClose }) {
           >
             {EXIDX[alt.id] && <Thumb ex={EXIDX[alt.id]} />}
             <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontWeight: 600, fontSize: 13.5 }}>{alt.name}</div>
+              <div style={{ fontWeight: 700, fontSize: 13.5 }}>{alt.name}</div>
               <div className="small dim">
                 {alt.sec ? `${Math.round(alt.sec / 60)} min` : `${alt.sets} × ${alt.reps ?? 12}`}
               </div>
             </div>
-            <span className="tag acc">Usar</span>
+            <Icon name="chevronRight" style={{ fontSize: 15, color: 'var(--label-2)' }} />
           </button>
         ))}
       </div>

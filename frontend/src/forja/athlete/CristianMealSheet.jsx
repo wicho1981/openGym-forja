@@ -9,7 +9,7 @@ const SLOT_TABS = [
   { id: 'desayuno', label: 'Desayuno' },
   { id: 'almuerzo', label: 'Almuerzo' },
   { id: 'snack', label: 'Escudo' },
-  { id: 'cena', label: 'Cena casa' },
+  { id: 'cena', label: 'Cena' },
 ];
 
 function guessDefaultSlot() {
@@ -66,14 +66,51 @@ function CristianMealSheetBody({ dateIso, onClose, onOpenFullDiary }) {
 
   return (
     <div>
-      <div className="row between" style={{ marginBottom: 8 }}>
-        <div style={{ minWidth: 0 }}>
-          <h3 style={{ margin: 0 }}>Tu Sistema de Comida</h3>
-          <div className="small dim">Toca 1 opción real para registrarla en 1 segundo</div>
+      {/* Editorial Food Hero Header */}
+      <div
+        style={{
+          position: 'relative',
+          borderRadius: 18,
+          overflow: 'hidden',
+          height: 92,
+          marginBottom: 12,
+          display: 'flex',
+          alignItems: 'flex-end',
+          padding: '12px 14px',
+        }}
+      >
+        <img
+          src="./forja-art/nutrition.jpg"
+          alt="Comida real"
+          className="fj-cinema-bg"
+        />
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            background: 'linear-gradient(180deg, rgba(9,11,15,0.2) 0%, rgba(9,11,15,0.88) 100%)',
+          }}
+        />
+        <div
+          className="row between"
+          style={{ position: 'relative', zIndex: 2, width: '100%', alignItems: 'center' }}
+        >
+          <div>
+            <div className="fj-cinema-tag">1 toque</div>
+            <h3 style={{ margin: 0, color: '#fff', fontSize: 19, letterSpacing: '-0.02em' }}>
+              Tu comida
+            </h3>
+          </div>
+          <button
+            type="button"
+            className="iconbtn"
+            onClick={onClose}
+            aria-label="Cerrar"
+            style={{ background: 'rgba(15,17,22,0.72)', color: '#fff' }}
+          >
+            <Icon name="xmark" />
+          </button>
         </div>
-        <button type="button" className="iconbtn" onClick={onClose} aria-label="Cerrar">
-          <Icon name="xmark" />
-        </button>
       </div>
 
       <div className="fj-grid4" style={{ marginBottom: 12 }}>
@@ -90,7 +127,7 @@ function CristianMealSheetBody({ dateIso, onClose, onOpenFullDiary }) {
         ))}
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
         {items.map((item) => (
           <button
             key={item.id}
@@ -99,51 +136,22 @@ function CristianMealSheetBody({ dateIso, onClose, onOpenFullDiary }) {
             onClick={() => handlePick(item)}
           >
             <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontWeight: 700, fontSize: 13.5, lineHeight: 1.25 }}>
+              <div style={{ fontWeight: 700, fontSize: 13.5, lineHeight: 1.22 }}>
                 {item.label}
-                {item.recommended && (
-                  <span
-                    className="tag acc"
-                    style={{ fontSize: 10, marginLeft: 6, verticalAlign: 'middle' }}
-                  >
-                    Coach
-                  </span>
-                )}
               </div>
-              <div className="small dim" style={{ marginTop: 2, lineHeight: 1.3 }}>
-                {item.subtitle}
+              <div className="small dim" style={{ marginTop: 2 }}>
+                {item.proteinG}g prot · {item.kcal} kcal
               </div>
             </div>
-            <div style={{ textAlign: 'right', flexShrink: 0 }}>
-              <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--acc-ink)' }}>
-                {item.kcal} kcal
-              </div>
-              <div className="small dim">{item.proteinG}g prot</div>
-            </div>
+            <Icon name="plus" style={{ fontSize: 15, color: 'var(--acc-ink)', flexShrink: 0 }} />
           </button>
         ))}
       </div>
 
-      {slot === 'cena' && (
-        <div
-          className="small"
-          style={{
-            marginTop: 10,
-            padding: '8px 10px',
-            borderRadius: 11,
-            background: 'var(--surface-2)',
-            lineHeight: 1.4,
-            color: 'var(--label-2)',
-          }}
-        >
-          💡 <strong>Regla de casa:</strong> come tranquilo lo que haya, sirve porción moderada y, si puedes, súmale el <strong>+ Apoyo de proteína</strong>.
-        </div>
-      )}
-
       {onOpenFullDiary && (
         <div style={{ marginTop: 12 }}>
           <Button size="sm" variant="tinted" style={{ width: '100%' }} onClick={onOpenFullDiary}>
-            Abrir diario completo y lista D1 / Ara
+            Diario completo y lista D1 / Ara
           </Button>
         </div>
       )}

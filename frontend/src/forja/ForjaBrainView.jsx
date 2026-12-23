@@ -12,7 +12,6 @@ import {
   refreshAndroidSensors,
 } from './sensorEngine.ts';
 import { openForjaSetupSheet } from './ForjaSetupSheet.jsx';
-import { CRISTIAN_WEEK_BRIEF } from './athlete/cristianProfile.ts';
 import { buildCoachWeeklyReport, copyCoachReportText } from './athlete/coachReport.ts';
 import {
   downloadCristianAnimationsOffline,
@@ -31,6 +30,199 @@ import {
 import { syncCristianPlanToOpenGymWidgets } from './athlete/cristianWidgetSync.ts';
 import './forja.css';
 
+function NotificationsAndWidgetsSheet({ initialPrefs, weightKg, onSaved, onClose }) {
+  const [prefs, setPrefs] = useState(initialPrefs);
+  const [saving, setSaving] = useState(false);
+
+  return (
+    <div>
+      <div className="row between" style={{ marginBottom: 12 }}>
+        <div>
+          <div className="fj-ed-kicker">Android</div>
+          <h3 style={{ margin: '2px 0 0', letterSpacing: '-0.02em' }}>Alertas y Widgets</h3>
+        </div>
+        <button type="button" className="iconbtn" onClick={onClose} aria-label="Cerrar">
+          <Icon name="xmark" />
+        </button>
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 7, marginBottom: 12 }}>
+        {[
+          { key: 'gymTime', label: 'SmartFit (Lun–Vie)' },
+          { key: 'lunchWalkTime', label: 'Caminata 10m almuerzo' },
+          { key: 'proteinShieldTime', label: 'Escudo de proteína' },
+          { key: 'dinnerWalkTime', label: 'Caminata 10m cena' },
+          { key: 'sleepWindDownTime', label: 'Descanso (Apnea)' },
+        ].map((row) => (
+          <label
+            key={row.key}
+            className="row between"
+            style={{
+              padding: '8px 12px',
+              borderRadius: 12,
+              background: 'var(--surface-2)',
+              fontSize: 13,
+              fontWeight: 600,
+            }}
+          >
+            <span>{row.label}</span>
+            <input
+              type="time"
+              value={prefs[row.key]}
+              onChange={(e) => setPrefs((p) => ({ ...p, [row.key]: e.target.value }))}
+              style={{
+                background: 'var(--surface)',
+                color: 'var(--label)',
+                border: '1px solid rgba(255,255,255,0.1)',
+                borderRadius: 8,
+                padding: '4px 8px',
+                fontSize: 12.5,
+                fontWeight: 700,
+              }}
+            />
+          </label>
+        ))}
+      </div>
+
+      <div className="fj-grid2" style={{ marginBottom: 10 }}>
+        <Button
+          size="sm"
+          variant="primary"
+          disabled={saving}
+          onClick={async () => {
+            setSaving(true);
+            try {
+              const next = { ...prefs, enabled: true };
+              setPrefs(next);
+              const res = await applyCristianNotifications(next);
+              onSaved(next);
+              useUI.getState().toast(res.message);
+            } finally {
+              setSaving(false);
+            }
+          }}
+        >
+          {saving ? 'Guardando...' : 'Activar alertas'}
+        </Button>
+        <Button
+          size="sm"
+          variant="tinted"
+          onClick={async () => {
+            const res = await sendTestCristianNotification();
+            useUI.getState().toast(res.message);
+          }}
+        >
+          Probar (3s)
+        </Button>
+      </div>
+
+      {prefs.enabled && (
+        <Button
+          size="sm"
+          variant="ghost"
+          style={{ width: '100%', marginBottom: 10 }}
+          onClick={async () => {
+            const next = { ...prefs, enabled: false };
+            setPrefs(next);
+            const res = await applyCristianNotifications(next);
+            onSaved(next);
+            useUI.getState().toast(res.message);
+          }}
+        >
+          Pausar alertas
+        </Button>
+      )}
+
+      <div
+        style={{
+          padding: '12px',
+          borderRadius: 14,
+          background: 'var(--surface-2)',
+          border: '1px solid rgba(255,255,255,0.06)',
+        }}
+      >
+        <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 4 }}>
+          Widget de pantalla Android
+        </div>
+        <div className="small dim" style={{ lineHeight: 1.4, marginBottom: 10 }}>
+          Mantén presionado el inicio de tu Android → Widgets → <strong>Forja Aliado</strong>.
+        </div>
+        <Button
+          size="sm"
+          style={{ width: '100%' }}
+          onClick={() => {
+            syncCristianPlanToOpenGymWidgets(weightKg);
+            useUI.getState().toast('Widget sincronizado');
+          }}
+        >
+          Sincronizar Widget
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function NotesSheet({ onClose }) {
+  const memories = useForjaStore((s) => s.memories);
+  const addMemory = useForjaStore((s) => s.addMemory);
+  const toggleMemoryActive = useForjaStore((s) => s.toggleMemoryActive);
+  const deleteMemory = useForjaStore((s) => s.deleteMemory);
+  const [text, setText] = useState('');
+
+  return (
+    <div>
+      <div className="row between" style={{ marginBottom: 12 }}>
+        <div>
+          <div className="fj-ed-kicker">Historial</div>
+          <h3 style={{ margin: '2px 0 0', letterSpacing: '-0.02em' }}>Notas para el Coach</h3>
+        </div>
+        <button type="button" className="iconbtn" onClick={onClose} aria-label="Cerrar">
+          <Icon name="xmark" />
+        </button>
+      </div>
+
+      <div className="row" style={{ gap: 8, marginBottom: 12 }}>
+        <input
+          className="input"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="Agregar nota o molestia..."
+          style={{ flex: 1, minWidth: 0, fontSize: 13 }}
+        />
+        <Button
+          size="sm"
+          variant="primary"
+          disabled={!text.trim()}
+          onClick={() => {
+            addMemory({ layer: 'semantic', category: 'lesion_molestia', content: text.trim() });
+            setText('');
+          }}
+        >
+          Agregar
+        </Button>
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+        {memories.map((m) => (
+          <div key={m.id} className="fj-item-row" style={{ opacity: m.active ? 1 : 0.45, alignItems: 'flex-start' }}>
+            <div className="small" style={{ flex: 1, minWidth: 0, lineHeight: 1.4 }}>
+              {m.content}
+            </div>
+            <div className="row" style={{ gap: 4, flexShrink: 0 }}>
+              <button type="button" className="fj-pill" style={{ fontSize: 11, padding: '4px 8px' }} onClick={() => toggleMemoryActive(m.id)}>
+                {m.active ? 'Pausar' : 'Activar'}
+              </button>
+              <button type="button" onClick={() => deleteMemory(m.id)} style={{ padding: 4, color: 'var(--label-2)' }} aria-label="Borrar">
+                <Icon name="trash" style={{ fontSize: 14 }} />
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function ForjaBrainView() {
   const nav = useNavigate();
   const profile = useForjaStore((s) => s.profile);
@@ -38,9 +230,6 @@ export default function ForjaBrainView() {
   const memories = useForjaStore((s) => s.memories);
   const manualCheckin = useForjaStore((s) => s.manualCheckin);
   const hydrateNative = useForjaStore((s) => s.hydrateNative);
-  const addMemory = useForjaStore((s) => s.addMemory);
-  const toggleMemoryActive = useForjaStore((s) => s.toggleMemoryActive);
-  const deleteMemory = useForjaStore((s) => s.deleteMemory);
 
   const ogWorkouts = useStore((s) => s.S.workouts || []);
   const ogWeights = useStore((s) => s.S.bodyweight || []);
@@ -49,21 +238,10 @@ export default function ForjaBrainView() {
 
   const [sensors, setSensors] = useState(null);
   const [syncing, setSyncing] = useState(false);
-
-  const [mediaStatus, setMediaStatus] = useState({ cachedCount: 0, totalCount: 15, ready: false });
+  const [mediaStatus, setMediaStatus] = useState({ cachedCount: 0, totalCount: 18, ready: false });
   const [downloadingMedia, setDownloadingMedia] = useState(false);
-  const [downloadProgress, setDownloadProgress] = useState({ done: 0, total: 15 });
-
-  const [showReportPreview, setShowReportPreview] = useState(false);
-  const [showScience, setShowScience] = useState(false);
-  const [showClinical, setShowClinical] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState({ done: 0, total: 18 });
   const [notifPrefs, setNotifPrefs] = useState(() => loadNotificationPrefs());
-  const [savingNotifs, setSavingNotifs] = useState(false);
-
-  const [memContent, setMemContent] = useState('');
-  const [memLayer, setMemLayer] = useState('semantic');
-  const [memCat, setMemCat] = useState('lesion_molestia');
-  const [memDaysStr, setMemDaysStr] = useState('7');
 
   const refreshSensorsState = async () => {
     const snap = await readLiveSensors({
@@ -102,606 +280,364 @@ export default function ForjaBrainView() {
     });
   }, [profile, sensors, ogWorkouts, meals, memories, manualCheckin, today]);
 
-  const todayMeals = useMemo(() => meals.filter((m) => m.date === today), [meals, today]);
-  const todayKcal = Math.round(todayMeals.reduce((a, m) => a + m.kcal, 0));
-  const todayProt = Math.round(todayMeals.reduce((a, m) => a + m.proteinG, 0));
+  const todayProt = useMemo(
+    () => Math.round(meals.filter((m) => m.date === today).reduce((a, m) => a + m.proteinG, 0)),
+    [meals, today]
+  );
 
-  const workoutsLast7 = useMemo(() => {
-    const cutoff = Date.parse(`${today}T12:00:00Z`) - 7 * 86400000;
-    return ogWorkouts.filter((w) => typeof w?.d === 'string' && Date.parse(`${w.d}T12:00:00Z`) >= cutoff).length;
-  }, [ogWorkouts, today]);
+  const curWeight = sensors?.weightKg ?? profile.currentWeightKg;
+  const hc = sensors?.healthConnect;
+  const hcConnected = Boolean(hc?.readWeight || hc?.readVitals);
+  const weightPct = Math.max(
+    4,
+    Math.min(100, Math.round(((profile.startWeightKg - curWeight) / Math.max(1, profile.startWeightKg - profile.goalWeightKg)) * 100))
+  );
 
   const handleCopyReport = async () => {
     const ok = await copyCoachReportText(weeklyReport);
-    useUI
-      .getState()
-      .toast(
-        ok
-          ? '¡Reporte copiado! Pégalo en nuestro chat con tu Coach.'
-          : 'Abre "Ver reporte" para seleccionarlo y copiarlo.'
-      );
+    useUI.getState().toast(ok ? 'Reporte copiado para tu Coach' : 'Toca Ver para copiar');
   };
 
-  const handleShareReport = async () => {
-    try {
-      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-        await navigator.share({
-          title: `Reporte Semana ${CRISTIAN_WEEK_BRIEF.weekNumber} — ${profile.name}`,
-          text: weeklyReport,
-        });
-        return;
-      }
-    } catch {
-      // fallback to clipboard
-    }
-    await handleCopyReport();
+  const openReportSheet = () => {
+    useUI.getState().openSheet((close) => (
+      <div>
+        <div className="row between" style={{ marginBottom: 10 }}>
+          <h3 style={{ margin: 0 }}>Reporte semanal</h3>
+          <button type="button" className="iconbtn" onClick={close} aria-label="Cerrar">
+            <Icon name="xmark" />
+          </button>
+        </div>
+        <pre
+          style={{
+            padding: '12px',
+            borderRadius: 14,
+            background: 'var(--surface-2)',
+            fontSize: 12,
+            lineHeight: 1.45,
+            whiteSpace: 'pre-wrap',
+            wordBreak: 'break-word',
+            fontFamily: 'inherit',
+            marginBottom: 12,
+          }}
+        >
+          {weeklyReport}
+        </pre>
+        <Button
+          variant="primary"
+          style={{ width: '100%' }}
+          onClick={async () => {
+            await handleCopyReport();
+            close();
+          }}
+        >
+          Copiar texto
+        </Button>
+      </div>
+    ));
   };
 
   const handleDownloadOffline = async () => {
     setDownloadingMedia(true);
-    setDownloadProgress({ done: 0, total: mediaStatus.totalCount || 15 });
+    setDownloadProgress({ done: 0, total: mediaStatus.totalCount || 18 });
     try {
       const res = await downloadCristianAnimationsOffline((done, total) => {
         setDownloadProgress({ done, total });
       });
       setMediaStatus(res);
-      useUI
-        .getState()
-        .toast(
-          res.ready
-            ? `¡Listo! ${res.cachedCount}/${res.totalCount} animaciones guardadas en tu cel.`
-            : `${res.cachedCount}/${res.totalCount} animaciones guardadas offline.`
-        );
+      useUI.getState().toast(`${res.cachedCount}/${res.totalCount} videos guardados offline`);
     } finally {
       setDownloadingMedia(false);
     }
   };
 
-  const handleConnectHealth = async () => {
+  const handleSensorsTap = async () => {
     setSyncing(true);
     try {
-      const res = await connectAllAndroidSensors();
-      useUI.getState().toast(res.message);
-      await refreshSensorsState();
+      if (hcConnected) {
+        await refreshAndroidSensors();
+        await refreshSensorsState();
+        useUI.getState().toast('Sensores actualizados');
+      } else {
+        const res = await connectAllAndroidSensors();
+        useUI.getState().toast(res.message);
+        await refreshSensorsState();
+      }
     } finally {
       setSyncing(false);
     }
   };
 
-  const handleSyncNow = async () => {
-    setSyncing(true);
-    try {
-      await refreshAndroidSensors();
-      await refreshSensorsState();
-      useUI.getState().toast('Sensores actualizados');
-    } finally {
-      setSyncing(false);
-    }
-  };
-
-  const hc = sensors?.healthConnect;
-  const dlPct =
-    downloadingMedia && downloadProgress.total > 0
-      ? Math.round((downloadProgress.done / downloadProgress.total) * 100)
-      : mediaStatus.totalCount > 0
-        ? Math.round((mediaStatus.cachedCount / mediaStatus.totalCount) * 100)
-        : 0;
-
-  return (
-    <div className="fj-v3-page">
-      <div className="hdr" style={{ marginBottom: 12 }}>
-        <div>
-          <h1 style={{ fontSize: 23 }}>Mi Plan</h1>
-          <div className="sub">
-            {profile.name || 'Cristian'} · Semana {CRISTIAN_WEEK_BRIEF.weekNumber} · SmartFit
+  const openClinicalSheet = () => {
+    useUI.getState().openSheet((close) => (
+      <div>
+        <div className="row between" style={{ marginBottom: 12 }}>
+          <div>
+            <div className="fj-ed-kicker">Salud</div>
+            <h3 style={{ margin: '2px 0 0', letterSpacing: '-0.02em' }}>Protocolo clínico</h3>
           </div>
+          <button type="button" className="iconbtn" onClick={close} aria-label="Cerrar">
+            <Icon name="xmark" />
+          </button>
         </div>
-        <Button size="sm" variant="tinted" onClick={openForjaSetupSheet}>
-          Perfil
-        </Button>
-      </div>
-
-      {/* 1. HERO: Send weekly progress to your real Coach */}
-      <div className="fj-hero-card">
-        <div className="small" style={{ color: 'var(--acc-ink)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-          Sincronización semanal con tu Coach
-        </div>
-        <div style={{ fontSize: 17.5, fontWeight: 700, marginTop: 4, lineHeight: 1.25 }}>
-          Envíame tu semana en 1 toque
-        </div>
-        <div className="small muted" style={{ marginTop: 4, lineHeight: 1.45, marginBottom: 12 }}>
-          Copia tu peso, entrenos realizados, sensaciones de rodilla y comidas para pegarlo en nuestro chat y evolucionar tu rutina a la siguiente semana.
-        </div>
-
-        <button type="button" className="fj-cta-big" onClick={() => void handleCopyReport()}>
-          <Icon name="share" style={{ fontSize: 18 }} />
-          <span>Copiar reporte para el Coach</span>
-        </button>
-
-        <div className="fj-grid2" style={{ marginTop: 8 }}>
-          <Button size="sm" onClick={() => setShowReportPreview((v) => !v)}>
-            {showReportPreview ? 'Ocultar reporte' : 'Ver reporte'}
-          </Button>
-          <Button size="sm" variant="tinted" onClick={() => void handleShareReport()}>
-            Compartir
-          </Button>
-        </div>
-
-        {showReportPreview && (
-          <pre
-            style={{
-              marginTop: 10,
-              padding: '10px 12px',
-              borderRadius: 12,
-              background: 'var(--surface-2)',
-              fontSize: 11.5,
-              lineHeight: 1.45,
-              whiteSpace: 'pre-wrap',
-              wordBreak: 'break-word',
-              fontFamily: 'inherit',
-              color: 'var(--label)',
-              marginBottom: 0,
-            }}
-          >
-            {weeklyReport}
-          </pre>
-        )}
-      </div>
-
-      {/* 2. Offline Animations stored directly on Cristian's phone */}
-      <div className="card" style={{ marginBottom: 12 }}>
-        <div className="row between" style={{ marginBottom: 6 }}>
-          <div style={{ fontWeight: 700, fontSize: 15 }}>
-            Animaciones Offline en tu Celular
-          </div>
-          <span
-            className="tag"
-            style={{
-              fontSize: 11,
-              color: mediaStatus.ready ? 'var(--green)' : 'var(--acc-ink)',
-            }}
-          >
-            {mediaStatus.cachedCount} / {mediaStatus.totalCount} listas
-          </span>
-        </div>
-        <div className="small muted" style={{ lineHeight: 1.4, marginBottom: 10 }}>
-          Guarda todos tus videos de SmartFit directo en la memoria de tu teléfono para que carguen al instante sin gastar datos ni trabarse en el gym.
-        </div>
-
-        <div className="fj-bar-track" style={{ marginBottom: 10, height: 8 }}>
-          <div
-            className="fj-bar-fill"
-            style={{
-              width: `${dlPct}%`,
-              background: mediaStatus.ready ? 'var(--green)' : 'var(--acc)',
-            }}
-          />
-        </div>
-
-        <Button
-          size="sm"
-          variant={mediaStatus.ready ? 'tinted' : 'primary'}
-          disabled={downloadingMedia}
-          style={{ width: '100%' }}
-          onClick={() => void handleDownloadOffline()}
-        >
-          {downloadingMedia
-            ? `Descargando ${downloadProgress.done} / ${downloadProgress.total}...`
-            : mediaStatus.ready
-              ? '✓ Todas las animaciones listas offline (Verificar)'
-              : `⬇️ Descargar mis ${mediaStatus.totalCount} animaciones al celular`}
-        </Button>
-      </div>
-
-      {/* 3. Cristian's Real Colombian Food System */}
-      <div className="card" style={{ marginBottom: 12 }}>
-        <div className="row between" style={{ marginBottom: 6 }}>
-          <div style={{ fontWeight: 700, fontSize: 15 }}>Tu Sistema de Comida Real</div>
-          <span className="small dim">
-            {todayKcal} / {profile.targetKcal} kcal
-          </span>
-        </div>
-        <div className="small muted" style={{ lineHeight: 1.4, marginBottom: 10 }}>
-          Desayuno 3 huevos + arepa de tela · Almuerzo proteína + papa criolla + pepino/verduras Ara · Escudo tarde + Cena de casa sin culpa. Hoy llevas <strong>{todayProt}g</strong> de {profile.targetProteinG}g de proteína.
-        </div>
-        <div className="fj-grid2">
-          <Button
-            size="sm"
-            variant="primary"
-            onClick={() =>
-              openCristianMealSheet({
-                dateIso: today,
-                onOpenFullDiary: () => nav('/nutrition'),
-              })
-            }
-          >
-            + Registrar comida
-          </Button>
-          <Button size="sm" icon="flame" onClick={() => nav('/nutrition')}>
-            Diario y lista D1/Ara
-          </Button>
-        </div>
-      </div>
-
-      {/* 3b. Native Android Notifications & Home Screen Widgets */}
-      <div className="card" style={{ marginBottom: 12 }}>
-        <div className="row between" style={{ marginBottom: 6 }}>
-          <div style={{ fontWeight: 700, fontSize: 15 }}>
-            🔔 Notificaciones y Widgets Android
-          </div>
-          <span
-            className="tag"
-            style={{
-              fontSize: 11,
-              color: notifPrefs.enabled ? 'var(--green)' : 'var(--label-2)',
-            }}
-          >
-            {notifPrefs.enabled ? 'Activas' : 'Apagadas'}
-          </span>
-        </div>
-        <div className="small muted" style={{ lineHeight: 1.4, marginBottom: 10 }}>
-          Recordatorios para tu gym, caminatas de 10 min post-comida (glucosa/hígado), escudo proteico, higiene de apnea y reporte dominical.
-        </div>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 7, marginBottom: 10 }}>
-          {[
-            { key: 'gymTime', label: '🏋️ SmartFit (Lun–Vie)' },
-            { key: 'lunchWalkTime', label: '🚶 Caminata 10m post-almuerzo' },
-            { key: 'proteinShieldTime', label: '🥛 Escudo de Proteína tarde' },
-            { key: 'dinnerWalkTime', label: '🚶 Caminata 10m post-cena' },
-            { key: 'sleepWindDownTime', label: '😴 Preparar descanso (Apnea)' },
-          ].map((row) => (
-            <label
-              key={row.key}
-              className="row between"
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {CRISTIAN_MEDICAL_PROTOCOL.map((c) => (
+            <div
+              key={c.id}
               style={{
-                padding: '7px 10px',
-                borderRadius: 11,
+                padding: '12px',
+                borderRadius: 14,
                 background: 'var(--surface-2)',
-                fontSize: 12.5,
               }}
             >
-              <span>{row.label}</span>
-              <input
-                type="time"
-                value={notifPrefs[row.key]}
-                onChange={(e) =>
-                  setNotifPrefs((p) => ({ ...p, [row.key]: e.target.value }))
-                }
-                style={{
-                  background: 'var(--surface)',
-                  color: 'var(--label)',
-                  border: 'var(--hair) solid var(--sep-op)',
-                  borderRadius: 8,
-                  padding: '3px 7px',
-                  fontSize: 12.5,
-                  fontWeight: 700,
-                }}
-              />
-            </label>
+              <div className="row between" style={{ marginBottom: 4 }}>
+                <span style={{ fontWeight: 700, fontSize: 13.5 }}>{c.title}</span>
+                <span className="tag acc" style={{ fontSize: 10 }}>{c.priority}</span>
+              </div>
+              <div className="small dim" style={{ lineHeight: 1.45 }}>{c.action}</div>
+            </div>
           ))}
         </div>
-
-        <div className="fj-grid2" style={{ marginBottom: 8 }}>
-          <Button
-            size="sm"
-            variant="primary"
-            disabled={savingNotifs}
-            onClick={async () => {
-              setSavingNotifs(true);
-              try {
-                const next = { ...notifPrefs, enabled: true };
-                setNotifPrefs(next);
-                const res = await applyCristianNotifications(next);
-                useUI.getState().toast(res.message);
-              } finally {
-                setSavingNotifs(false);
-              }
-            }}
-          >
-            {savingNotifs
-              ? 'Guardando...'
-              : notifPrefs.enabled
-                ? 'Actualizar alertas'
-                : 'Activar alertas'}
-          </Button>
-          <Button
-            size="sm"
-            variant="tinted"
-            onClick={async () => {
-              const res = await sendTestCristianNotification();
-              useUI.getState().toast(res.message);
-            }}
-          >
-            Probar (3 seg)
-          </Button>
-        </div>
-
-        {notifPrefs.enabled && (
-          <Button
-            size="sm"
-            variant="ghost"
-            style={{ width: '100%', marginBottom: 8 }}
-            onClick={async () => {
-              const next = { ...notifPrefs, enabled: false };
-              setNotifPrefs(next);
-              const res = await applyCristianNotifications(next);
-              useUI.getState().toast(res.message);
-            }}
-          >
-            Pausar notificaciones
-          </Button>
-        )}
-
-        <div
-          style={{
-            padding: '10px 11px',
-            borderRadius: 12,
-            background: 'var(--surface-2)',
-            border: 'var(--hair) solid var(--sep-op)',
-          }}
-        >
-          <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 3 }}>
-            📱 Widgets de Pantalla de Inicio (Ya incluidos en tu APK)
-          </div>
-          <div className="small muted" style={{ lineHeight: 1.4, marginBottom: 8 }}>
-            Mantén presionado un espacio vacío en la pantalla de tu Android → <strong>Widgets</strong> → busca <strong>Forja Aliado</strong> (o <strong>openGym</strong>) y agrega <strong>Rutina de Hoy</strong> o <strong>Meta de Peso (150 → 95 kg)</strong>.
-          </div>
-          <Button
-            size="sm"
-            style={{ width: '100%' }}
-            onClick={() => {
-              syncCristianPlanToOpenGymWidgets(sensors?.weightKg ?? profile.currentWeightKg);
-              useUI.getState().toast('¡Widget sincronizado con tu Semana 1 y meta de peso!');
-            }}
-          >
-            Sincronizar datos del Widget ahora
-          </Button>
-        </div>
       </div>
+    ));
+  };
 
-      {/* 3c. Clinical Safety Protocol (Sleep Apnea, Hypertension, Prediabetes, Fatty Liver) */}
-      <div className="card" style={{ marginBottom: 12 }}>
-        <div className="row between" style={{ gap: 8, alignItems: 'center' }}>
+  const openScienceSheet = () => {
+    useUI.getState().openSheet((close) => (
+      <div>
+        <div className="row between" style={{ marginBottom: 12 }}>
           <div>
-            <div style={{ fontWeight: 700, fontSize: 15 }}>🩺 Tu Protocolo Clínico Activo</div>
-            <div className="small dim">Apnea · Hipertensión · Prediabetes · Hígado graso</div>
+            <div className="fj-ed-kicker">Biomecánica</div>
+            <h3 style={{ margin: '2px 0 0', letterSpacing: '-0.02em' }}>Física del plan</h3>
           </div>
-          <button
-            type="button"
-            className="fj-pill"
-            style={{ fontSize: 11.5, padding: '5px 10px', flexShrink: 0 }}
-            onClick={() => setShowClinical((v) => !v)}
-          >
-            {showClinical ? 'Ocultar' : 'Ver plan'}
+          <button type="button" className="iconbtn" onClick={close} aria-label="Cerrar">
+            <Icon name="xmark" />
           </button>
         </div>
-        {showClinical && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
-            {CRISTIAN_MEDICAL_PROTOCOL.map((c) => (
-              <div
-                key={c.id}
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: 13,
-                  background: 'var(--surface-2)',
-                  border: 'var(--hair) solid var(--sep-op)',
-                }}
-              >
-                <div className="row between" style={{ gap: 6, marginBottom: 4 }}>
-                  <div style={{ fontWeight: 700, fontSize: 13.5 }}>
-                    {c.emoji} {c.title}
-                  </div>
-                  <span className="tag acc" style={{ fontSize: 10 }}>
-                    {c.priority}
-                  </span>
-                </div>
-                <div className="small muted" style={{ lineHeight: 1.42 }}>
-                  {c.action}
-                </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {CRISTIAN_SCIENCE_PILLARS.map((p) => (
+            <div
+              key={p.id}
+              style={{
+                padding: '12px',
+                borderRadius: 14,
+                background: 'var(--surface-2)',
+              }}
+            >
+              <div className="row between" style={{ marginBottom: 4 }}>
+                <span style={{ fontWeight: 700, fontSize: 13.5 }}>{p.title}</span>
+                <span className="tag acc" style={{ fontSize: 10 }}>{p.badge}</span>
               </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* 3d. Sports Physics & Body Recomposition Science */}
-      <div className="card" style={{ marginBottom: 12 }}>
-        <div className="row between" style={{ gap: 8, alignItems: 'center' }}>
-          <div>
-            <div style={{ fontWeight: 700, fontSize: 15 }}>Física y Ciencia de tu Plan</div>
-            <div className="small dim">100% máquinas · rodillas · RIR 1–2 · recomposición</div>
-          </div>
-          <button
-            type="button"
-            className="fj-pill"
-            style={{ fontSize: 11.5, padding: '5px 10px', flexShrink: 0 }}
-            onClick={() => setShowScience((v) => !v)}
-          >
-            {showScience ? 'Ocultar' : 'Ver guía'}
-          </button>
+              <div className="small dim" style={{ lineHeight: 1.45 }}>{p.summary}</div>
+              <div className="small" style={{ marginTop: 5, color: 'var(--acc-ink)', fontWeight: 700 }}>
+                {p.rule}
+              </div>
+            </div>
+          ))}
         </div>
-        {showScience && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
-            {CRISTIAN_SCIENCE_PILLARS.map((p) => (
-              <div
-                key={p.id}
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: 13,
-                  background: 'var(--surface-2)',
-                  border: 'var(--hair) solid var(--sep-op)',
-                }}
-              >
-                <div className="row between" style={{ gap: 6, marginBottom: 4 }}>
-                  <div style={{ fontWeight: 700, fontSize: 13.5 }}>{p.title}</div>
-                  <span className="tag acc" style={{ fontSize: 10 }}>
-                    {p.badge}
-                  </span>
-                </div>
-                <div className="small muted" style={{ lineHeight: 1.42 }}>
-                  {p.summary}
-                </div>
-                <div className="small" style={{ marginTop: 5, color: 'var(--acc-ink)', fontWeight: 600 }}>
-                  {p.rule}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+      </div>
+    ));
+  };
+
+  const activeNotesCount = memories.filter((m) => m.active).length;
+
+  return (
+    <div className="fj-ed-page">
+      {/* Clean Header */}
+      <div className="fj-ed-top">
+        <div>
+          <div className="fj-ed-kicker">Semana 1 · SmartFit</div>
+          <h1 className="fj-ed-h1">Mi Plan</h1>
+        </div>
+        <button type="button" className="iconbtn" onClick={openForjaSetupSheet} aria-label="Perfil">
+          <Icon name="gear" />
+        </button>
       </div>
 
-      {/* 4. Android Health Connect Sensors */}
-      <div className="card" style={{ marginBottom: 12 }}>
-        <div className="row between" style={{ marginBottom: 6 }}>
-          <div style={{ fontWeight: 700, fontSize: 15 }}>
-            Báscula · Reloj · Pasos (Health Connect)
+      {/* Minimal Weight Trajectory + 1-Tap Coach Report */}
+      <div
+        className="card"
+        style={{
+          borderRadius: 22,
+          padding: 18,
+          border: '1px solid rgba(255,255,255,0.06)',
+          marginBottom: 14,
+        }}
+      >
+        <div className="row between" style={{ alignItems: 'baseline', gap: 8, marginBottom: 10 }}>
+          <div style={{ minWidth: 0 }}>
+            <div className="fj-ed-kicker">Trayectoria</div>
+            <div
+              style={{
+                fontSize: 25,
+                fontWeight: 800,
+                letterSpacing: '-0.03em',
+                fontVariantNumeric: 'tabular-nums',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {curWeight.toFixed(1)}{' '}
+              <span style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--label-2)' }}>
+                → {profile.goalWeightKg} kg
+              </span>
+            </div>
           </div>
-          <span className="tag" style={{ fontSize: 11 }}>
-            {hc?.readWeight || hc?.readVitals ? 'Conectado' : hc?.available ? 'Disponible' : 'Manual'}
+          <span
+            className="small dim"
+            style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', flexShrink: 0 }}
+          >
+            {profile.targetKcal} kcal · {profile.targetProteinG}g P
           </span>
         </div>
-        <div className="small muted" style={{ lineHeight: 1.4, marginBottom: 10 }}>
-          Sincroniza automáticamente tu peso y grasa (báscula), sueño/FC (reloj) y pasos (celular).
+
+        <div className="fj-bar-track" style={{ height: 6, marginBottom: 16 }}>
+          <div className="fj-bar-fill" style={{ width: `${weightPct}%`, background: 'var(--acc)' }} />
         </div>
 
-        <div className="fj-grid2">
-          <Button
-            size="sm"
-            variant="primary"
-            disabled={syncing}
-            onClick={hc?.readWeight || hc?.readVitals ? handleSyncNow : handleConnectHealth}
-          >
-            {syncing
-              ? 'Sincronizando...'
-              : hc?.readWeight || hc?.readVitals
-                ? 'Sincronizar ahora'
-                : 'Conectar sensores'}
-          </Button>
-          <Button size="sm" onClick={() => void openSensorSettings()}>
-            Ajustes Health Connect
+        <div className="row" style={{ gap: 8 }}>
+          <button type="button" className="fj-cta-big" style={{ flex: 1, minHeight: 46, fontSize: 14.5 }} onClick={() => void handleCopyReport()}>
+            <Icon name="share" style={{ fontSize: 16 }} />
+            <span>Copiar reporte al Coach</span>
+          </button>
+          <Button size="sm" variant="tinted" style={{ height: 46, padding: '0 14px' }} onClick={openReportSheet}>
+            Ver
           </Button>
         </div>
       </div>
 
-      {/* 5. Key Stats Summary */}
-      <div className="card" style={{ marginBottom: 12 }}>
-        <div className="row between" style={{ marginBottom: 8 }}>
-          <div style={{ fontWeight: 700, fontSize: 15 }}>Tu progreso</div>
-          <span className="small dim">{workoutsLast7} / {profile.trainingDaysPerWeek} esta semana</span>
-        </div>
-        <div className="fj-grid3">
-          <div style={{ padding: '10px 8px', borderRadius: 12, background: 'var(--surface-2)', textAlign: 'center' }}>
-            <div className="small dim">Peso actual</div>
-            <div style={{ fontWeight: 700, fontSize: 17, marginTop: 2 }}>
-              {(sensors?.weightKg ?? profile.currentWeightKg).toFixed(1)} kg
+      {/* 2x2 Clean Action Tiles — zero text clutter */}
+      <div className="fj-tile-grid">
+        <button
+          type="button"
+          className="fj-action-tile"
+          disabled={downloadingMedia}
+          onClick={() => void handleDownloadOffline()}
+        >
+          <div className="row between">
+            <Icon name="arrowDown" style={{ fontSize: 18, color: mediaStatus.ready ? 'var(--green)' : 'var(--acc-ink)' }} />
+            <span className="small dim" style={{ fontVariantNumeric: 'tabular-nums' }}>
+              {downloadingMedia
+                ? `${downloadProgress.done}/${downloadProgress.total}`
+                : `${mediaStatus.cachedCount}/${mediaStatus.totalCount}`}
+            </span>
+          </div>
+          <div>
+            <div style={{ fontWeight: 800, fontSize: 15, letterSpacing: '-0.01em' }}>Offline</div>
+            <div className="small dim">
+              {downloadingMedia ? 'Descargando...' : mediaStatus.ready ? 'Videos listos' : 'Guardar videos'}
             </div>
           </div>
-          <div style={{ padding: '10px 8px', borderRadius: 12, background: 'var(--surface-2)', textAlign: 'center' }}>
-            <div className="small dim">Meta</div>
-            <div style={{ fontWeight: 700, fontSize: 17, marginTop: 2 }}>
-              {profile.goalWeightKg} kg
-            </div>
+        </button>
+
+        <button
+          type="button"
+          className="fj-action-tile"
+          onClick={() =>
+            openCristianMealSheet({
+              dateIso: today,
+              onOpenFullDiary: () => nav('/nutrition'),
+            })
+          }
+        >
+          <div className="row between">
+            <Icon name="flame" style={{ fontSize: 18, color: 'var(--green)' }} />
+            <span className="small dim" style={{ fontVariantNumeric: 'tabular-nums' }}>
+              {todayProt}g
+            </span>
           </div>
-          <div style={{ padding: '10px 8px', borderRadius: 12, background: 'var(--surface-2)', textAlign: 'center' }}>
-            <div className="small dim">Meta diaria</div>
-            <div style={{ fontWeight: 700, fontSize: 17, marginTop: 2 }}>
-              {profile.targetKcal}
-            </div>
+          <div>
+            <div style={{ fontWeight: 800, fontSize: 15, letterSpacing: '-0.01em' }}>Comida</div>
+            <div className="small dim">Meta {profile.targetProteinG}g P</div>
           </div>
-        </div>
+        </button>
+
+        <button
+          type="button"
+          className="fj-action-tile"
+          onClick={() =>
+            useUI.getState().openSheet((close) => (
+              <NotificationsAndWidgetsSheet
+                initialPrefs={notifPrefs}
+                weightKg={curWeight}
+                onSaved={setNotifPrefs}
+                onClose={close}
+              />
+            ))
+          }
+        >
+          <div className="row between">
+            <Icon name="bell" style={{ fontSize: 18, color: notifPrefs.enabled ? 'var(--green)' : 'var(--label-2)' }} />
+            <span className="small dim">{notifPrefs.enabled ? 'On' : 'Off'}</span>
+          </div>
+          <div>
+            <div style={{ fontWeight: 800, fontSize: 15, letterSpacing: '-0.01em' }}>Alertas</div>
+            <div className="small dim">Notifs y Widgets</div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          className="fj-action-tile"
+          disabled={syncing}
+          onClick={() => void handleSensorsTap()}
+        >
+          <div className="row between">
+            <Icon name="heart" style={{ fontSize: 18, color: hcConnected ? 'var(--green)' : 'var(--orange)' }} />
+            <span className="small dim">{hcConnected ? 'Auto' : 'Sync'}</span>
+          </div>
+          <div>
+            <div style={{ fontWeight: 800, fontSize: 15, letterSpacing: '-0.01em' }}>Sensores</div>
+            <div className="small dim">{syncing ? 'Leyendo...' : 'Health Connect'}</div>
+          </div>
+        </button>
       </div>
 
-      {/* 6. Active Notes / Knee & Food Reminders */}
-      <div className="card" style={{ marginBottom: 12 }}>
-        <div style={{ fontWeight: 700, fontSize: 15 }}>Notas activas para tu Coach</div>
-        <div className="small dim" style={{ marginBottom: 8 }}>
-          Anota molestias, horarios o gustos; se incluyen automáticamente en tu reporte semanal.
-        </div>
-        <input
-          className="input"
-          value={memContent}
-          onChange={(e) => setMemContent(e.target.value)}
-          placeholder='Ej: "La prensa con pies altos me sentó súper bien"'
-          style={{ fontSize: 13 }}
-        />
-        <div className="fj-grid2" style={{ marginTop: 6 }}>
-          <select className="input" value={memLayer} onChange={(e) => setMemLayer(e.target.value)} style={{ fontSize: 12.5 }}>
-            <option value="semantic">Permanente</option>
-            <option value="episodic_temp">Temporal</option>
-          </select>
-          <select className="input" value={memCat} onChange={(e) => setMemCat(e.target.value)} style={{ fontSize: 12.5 }}>
-            <option value="lesion_molestia">Rodillas / Molestia</option>
-            <option value="preferencia_comida">Comida</option>
-            <option value="equipo_gym">SmartFit / Máquinas</option>
-            <option value="horario_rutina">Horario</option>
-          </select>
-        </div>
-        {memLayer === 'episodic_temp' && (
-          <div className="row between" style={{ marginTop: 6, fontSize: 12.5 }}>
-            <span className="muted">Caduca en (días):</span>
-            <input
-              type="text"
-              inputMode="numeric"
-              className="input"
-              value={memDaysStr}
-              onChange={(e) => setMemDaysStr(e.target.value.replace(/[^0-9]/g, ''))}
-              onBlur={() => {
-                const n = parseInt(memDaysStr, 10);
-                if (Number.isNaN(n) || n < 1) setMemDaysStr('7');
-                else if (n > 60) setMemDaysStr('60');
-              }}
-              style={{ width: 64, textAlign: 'center', padding: '5px 8px' }}
-            />
+      {/* Clean iOS Inset Grouped List (Progressive Disclosure) */}
+      <div className="fj-inset-list">
+        <button type="button" className="fj-inset-row" onClick={openClinicalSheet}>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 14.5 }}>Protocolo médico</div>
+            <div className="small dim">Apnea · Presión · Glucosa · Hígado</div>
           </div>
-        )}
-        <div style={{ marginTop: 8 }}>
-          <Button
-            size="sm"
-            variant="primary"
-            disabled={!memContent.trim()}
-            onClick={() => {
-              const days = Math.min(60, Math.max(1, parseInt(memDaysStr, 10) || 7));
-              addMemory({
-                layer: memLayer,
-                category: memCat,
-                content: memContent.trim(),
-                expiresInDays: memLayer === 'episodic_temp' ? days : null,
-              });
-              setMemContent('');
-            }}
-          >
-            Guardar nota
-          </Button>
-        </div>
+          <Icon name="chevronRight" style={{ fontSize: 15, color: 'var(--label-2)' }} />
+        </button>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10 }}>
-          {memories.map((m) => (
-            <div key={m.id} className="fj-item-row" style={{ opacity: m.active ? 1 : 0.5, alignItems: 'flex-start' }}>
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <div className="small" style={{ color: 'var(--acc-ink)', fontWeight: 700 }}>
-                  {m.layer === 'semantic' ? 'Permanente' : `Temporal hasta ${m.expiresAt ?? ''}`}
-                </div>
-                <div className="small" style={{ marginTop: 2 }}>{m.content}</div>
-              </div>
-              <div className="row" style={{ gap: 4, flexShrink: 0 }}>
-                <button type="button" className="fj-pill" style={{ fontSize: 11, padding: '4px 8px' }} onClick={() => toggleMemoryActive(m.id)}>
-                  {m.active ? 'Pausar' : 'Activar'}
-                </button>
-                <button type="button" onClick={() => deleteMemory(m.id)} style={{ padding: 4, color: 'var(--label-2)' }} aria-label="Borrar nota">
-                  <Icon name="trash" style={{ fontSize: 14 }} />
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
+        <button type="button" className="fj-inset-row" onClick={openScienceSheet}>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 14.5 }}>Física del plan</div>
+            <div className="small dim">Máquinas · Rodillas · RIR 1–2</div>
+          </div>
+          <Icon name="chevronRight" style={{ fontSize: 15, color: 'var(--label-2)' }} />
+        </button>
 
-      {/* Discrete link to classic openGym catalogue if ever desired */}
-      <div style={{ display: 'flex', justifyContent: 'center', gap: 8, marginTop: 6 }}>
-        <Button size="sm" variant="ghost" className="dim" onClick={() => nav('/library')}>
-          Explorar catálogo openGym (5.632 ejercicios)
-        </Button>
+        <button
+          type="button"
+          className="fj-inset-row"
+          onClick={() =>
+            useUI.getState().openSheet((close) => <NotesSheet onClose={close} />)
+          }
+        >
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 14.5 }}>Notas del Coach</div>
+            <div className="small dim">{activeNotesCount} activas</div>
+          </div>
+          <Icon name="chevronRight" style={{ fontSize: 15, color: 'var(--label-2)' }} />
+        </button>
+
+        <button type="button" className="fj-inset-row" onClick={() => void openSensorSettings()}>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 14.5 }}>Ajustes Health Connect</div>
+            <div className="small dim">Báscula · Reloj · Pasos</div>
+          </div>
+          <Icon name="chevronRight" style={{ fontSize: 15, color: 'var(--label-2)' }} />
+        </button>
+
+        <button type="button" className="fj-inset-row" onClick={() => nav('/library')}>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 14.5 }}>Catálogo openGym</div>
+            <div className="small dim">5.632 ejercicios</div>
+          </div>
+          <Icon name="chevronRight" style={{ fontSize: 15, color: 'var(--label-2)' }} />
+        </button>
       </div>
     </div>
   );

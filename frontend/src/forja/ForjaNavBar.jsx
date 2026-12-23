@@ -8,9 +8,9 @@ export default function ForjaNavBar() {
   const cur = loc.pathname.split('/')[1] || 'hoy';
 
   const tabs = [
-    { id: 'hoy', path: '/hoy', label: 'Hoy', icon: 'sparkles' },
+    { id: 'hoy', path: '/hoy', label: 'Hoy', icon: 'house' },
     { id: 'entrenar', path: '/entrenar', label: 'Entrenar', icon: 'play' },
-    { id: 'cerebro', path: '/cerebro', label: 'Mi Plan', icon: 'gear' },
+    { id: 'cerebro', path: '/cerebro', label: 'Mi Plan', icon: 'list' },
   ];
 
   return (
