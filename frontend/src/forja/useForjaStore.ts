@@ -37,7 +37,7 @@ import { useUI } from '../store/useUI.js';
 
 const STORAGE_KEY = 'forja_opengym_v1';
 const NATIVE_FILE = 'forja-nutrition.json';
-const CURRENT_COACH_VERSION = 'cristian_w1_machines';
+const CURRENT_COACH_VERSION = 'cristian_w1_clinical';
 
 export interface StoredTodayPlan {
   date: string;
@@ -91,18 +91,23 @@ function defaultCristianMemories(): MemoryItem[] {
   return [
     createMemoryItem({
       layer: 'semantic',
-      category: 'equipo_gym',
-      content: 'Prefiere 100% máquinas guiadas y poleas en SmartFit (cero peso libre inestable y cero ejercicios en el suelo: más seguro y mejor estímulo/fatiga).',
+      category: 'lesion_molestia',
+      content: 'Condiciones clínicas activas: Prediabetes, Hígado graso (MASLD), Hipertensión arterial y Apnea del sueño severa (fatiga constante).',
     }),
     createMemoryItem({
       layer: 'semantic',
       category: 'lesion_molestia',
-      content: 'Cuidar rodillas (150 kg): cero saltos/trote, Curl Femoral + Abducción de cadera antes de Prensa 45° con pies altos.',
+      content: 'Reglas médicas en gym: CERO Valsalva (exhalar al hacer fuerza), descansos de 90 seg, 10 min caminata post-comida, cero bebidas azucaradas, modo Suave si hay fatiga extrema por apnea.',
+    }),
+    createMemoryItem({
+      layer: 'semantic',
+      category: 'equipo_gym',
+      content: 'Prefiere 100% máquinas guiadas y poleas en SmartFit (cero peso libre inestable y cero suelo). Cuidar rodillas (Curl Femoral + Abducción antes de Prensa pies altos).',
     }),
     createMemoryItem({
       layer: 'semantic',
       category: 'preferencia_comida',
-      content: 'Sistema real: desayuno 3 huevos + arepa de tela; almuerzo proteína + papa criolla + pepino/verduras Ara; cena lo que haya en casa con escudo proteico.',
+      content: 'Sistema real: desayuno 3 huevos + arepa de tela; almuerzo proteína + papa criolla + pepino/verduras Ara; cena lo que haya en casa (moderar sal/salsas) + escudo proteico.',
     }),
   ];
 }

@@ -55,3 +55,24 @@
 | Cardio | `0798` | Bicicleta fija bajo impacto | stationary bike walk | <1× BW knee force; high fat-oxidation Zone 2 |
 | Cardio | `2259` | Caminata en cinta inclinada | walking on incline treadmill | ~0.9× BW PFJRF; high caloric burn, joint-safe |
 | Cardio | `2141` | Caminata en elíptica fluida | walk elliptical cross trainer | Zero heel-strike impact full-body cardio |
+
+
+---
+
+## 6. Protocolo Clínico Integrado (Prediabetes · Hígado Graso · Hipertensión · Apnea del Sueño)
+
+### A. Apnea Obstructiva del Sueño (OSA) Severa — Prioridad #1
+- **Fisiología del cansancio constante:** Los episodios repetidos de hipoxia y microdespertares impiden llegar a sueño profundo reparador, elevan el cortisol matutino, empeoran la resistencia a la insulina y mantienen elevada la presión arterial nocturna.
+- **Acción médica clave:** El ejercicio y la pérdida de peso mejoran el índice AHI con el tiempo, pero **NO reemplazan la evaluación médica ni el CPAP** si tienes apnea severa. Iniciar CPAP mejora energía/vigor en 2–4 semanas y potencia toda tu pérdida de grasa.
+- **Reglas en la app:** Botón directo de modo **Suave (20 min)** en días de agotamiento; jamás entrenar ni conducir si estás cabeceando de sueño; evitar cenas pesadas 2h antes de acostarte y dormir de lado.
+
+### B. Hipertensión Arterial — Seguridad Cardiovascular en el Gym (AHA / ACSM)
+- **Regla #1 (Cero Maniobra de Valsalva):** Aguantar la respiración durante un empuje o Prensa 45° dispara picos agudos de presión arterial (*MacDougall / ACSM*). **Exhala continuamente por la boca en la fase de esfuerzo** e inhala suave al regresar lento.
+- **Descansos de 90 segundos (`1:30`):** Configurados automáticamente en `Entrenar` para permitir recuperación hemodinámica entre series.
+- **Calentamiento (5 min) + enfriamiento (5 min) graduales**, agarre relajado (sin estrangular manijas), pesos moderados (`10–15 reps`, `RIR 2`), y **parar de inmediato** ante mareo, opresión en el pecho, visión borrosa o falta de aire anormal.
+- **Nutrición:** Moderar sal añadida y salsas en casa; priorizar potasio natural (pepino, verduras, papa criolla, banano).
+
+### C. Prediabetes + Hígado Graso (MASLD)
+- **Hack #1 (Caminata post-comida de 10–15 min):** Activa transportadores **GLUT4** independientes de insulina en el músculo y reduce el pico postprandial de glucosa entre **22% y 50%** (*PubMed 2025*).
+- **Orden del plato:** 1) Ensalada de pepino / verduras Ara → 2) Proteína → 3) Carbohidrato (papa criolla / arepa / puré).
+- **Hígado graso:** Cero bebidas azucaradas (gaseosas, jugos de caja, jugos colados con azúcar, panela líquida) y cero alcohol para frenar la *lipogénesis de novo* hepática. El entrenamiento de máquinas guiadas vacía grasa del hígado incluso antes de grandes bajas en la báscula.

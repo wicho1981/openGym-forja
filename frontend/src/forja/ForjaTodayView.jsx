@@ -15,6 +15,8 @@ import { CRISTIAN_WEEK1_PLAN, getCristianDayPlan } from './athlete/cristianPlan.
 import { buildCoachWeeklyReport, copyCoachReportText } from './athlete/coachReport.ts';
 import CristianExerciseMedia from './athlete/CristianExerciseMedia.jsx';
 import { openCristianMealSheet } from './athlete/CristianMealSheet.jsx';
+import ExerciseFormChecklist from './athlete/ExerciseFormChecklist.jsx';
+import { syncCristianPlanToOpenGymWidgets } from './athlete/cristianWidgetSync.ts';
 import './forja.css';
 
 function openExercisePreviewSheet(exDraft) {
@@ -36,18 +38,7 @@ function openExercisePreviewSheet(exDraft) {
         </button>
       </div>
       <CristianExerciseMedia exerciseId={exDraft.id} exerciseName={exDraft.name} />
-      <div
-        className="small"
-        style={{
-          padding: '10px 12px',
-          borderRadius: 12,
-          background: 'var(--surface-2)',
-          lineHeight: 1.45,
-          color: 'var(--label)',
-        }}
-      >
-        <strong>Tip de tu Coach:</strong> {getExerciseTip(exDraft.id)}
-      </div>
+      <ExerciseFormChecklist exerciseId={exDraft.id} defaultOpen />
     </div>
   ));
 }
@@ -203,7 +194,8 @@ export default function ForjaTodayView() {
   useEffect(() => {
     void hydrateNative();
     ensureTodayPlan();
-  }, [hydrateNative, ensureTodayPlan]);
+    syncCristianPlanToOpenGymWidgets(profile.currentWeightKg);
+  }, [hydrateNative, ensureTodayPlan, profile.currentWeightKg]);
 
   const [sensors, setSensors] = useState({
     date: today,
@@ -348,6 +340,15 @@ export default function ForjaTodayView() {
         </div>
         {showBriefDetails && (
           <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div className="small muted" style={{ lineHeight: 1.4 }}>
+              ❤️ <strong>Hipertensión:</strong> respira continuo (exhala al hacer fuerza, CERO aguantar aire) y descansa 90s.
+            </div>
+            <div className="small muted" style={{ lineHeight: 1.4 }}>
+              🩸 <strong>Prediabetes / Hígado:</strong> 10 min de caminata suave post-comida; cero bebidas azucaradas.
+            </div>
+            <div className="small muted" style={{ lineHeight: 1.4 }}>
+              😴 <strong>Apnea y fatiga:</strong> en días agotados usa modo Suave sin culpa (y gestiona tu CPAP con médico).
+            </div>
             <div className="small muted" style={{ lineHeight: 1.4 }}>
               🦵 <strong>Rodillas:</strong> {CRISTIAN_WEEK_BRIEF.kneeProtocolNote}
             </div>
@@ -520,6 +521,28 @@ export default function ForjaTodayView() {
             </button>
           ))}
         </div>
+
+        {activeMode !== 'C' && (
+          <button
+            type="button"
+            className="fj-pill"
+            style={{
+              width: '100%',
+              justifyContent: 'center',
+              marginTop: 8,
+              padding: '7px 10px',
+              borderRadius: 11,
+              fontSize: 12,
+            }}
+            onClick={() => {
+              selectCristianDayPlan(activeWeekday, 'C');
+              setManualCheckin({ energy: 'baja' });
+              useUI.getState().toast('Modo Suave (20m) activado — cuida tu energía hoy, 20 min cuentan muchísimo.');
+            }}
+          >
+            😴 Hoy estoy agotado por la apnea → Pasar a Suave (20m)
+          </button>
+        )}
 
         {/* Real openGym thumbnails — tap any exercise for crisp studio MP4 player */}
         <div className="fj-ex-strip">

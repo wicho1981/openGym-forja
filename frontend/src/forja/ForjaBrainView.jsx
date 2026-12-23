@@ -19,7 +19,16 @@ import {
   getOfflineMediaStatus,
 } from './athlete/offlineMediaCache.ts';
 import { openCristianMealSheet } from './athlete/CristianMealSheet.jsx';
-import { CRISTIAN_SCIENCE_PILLARS } from './athlete/cristianScience.ts';
+import {
+  CRISTIAN_MEDICAL_PROTOCOL,
+  CRISTIAN_SCIENCE_PILLARS,
+} from './athlete/cristianScience.ts';
+import {
+  applyCristianNotifications,
+  loadNotificationPrefs,
+  sendTestCristianNotification,
+} from './athlete/cristianNotifications.ts';
+import { syncCristianPlanToOpenGymWidgets } from './athlete/cristianWidgetSync.ts';
 import './forja.css';
 
 export default function ForjaBrainView() {
@@ -47,6 +56,9 @@ export default function ForjaBrainView() {
 
   const [showReportPreview, setShowReportPreview] = useState(false);
   const [showScience, setShowScience] = useState(false);
+  const [showClinical, setShowClinical] = useState(false);
+  const [notifPrefs, setNotifPrefs] = useState(() => loadNotificationPrefs());
+  const [savingNotifs, setSavingNotifs] = useState(false);
 
   const [memContent, setMemContent] = useState('');
   const [memLayer, setMemLayer] = useState('semantic');
@@ -311,7 +323,189 @@ export default function ForjaBrainView() {
         </div>
       </div>
 
-      {/* 3b. Sports Physics & Body Recomposition Science */}
+      {/* 3b. Native Android Notifications & Home Screen Widgets */}
+      <div className="card" style={{ marginBottom: 12 }}>
+        <div className="row between" style={{ marginBottom: 6 }}>
+          <div style={{ fontWeight: 700, fontSize: 15 }}>
+            🔔 Notificaciones y Widgets Android
+          </div>
+          <span
+            className="tag"
+            style={{
+              fontSize: 11,
+              color: notifPrefs.enabled ? 'var(--green)' : 'var(--label-2)',
+            }}
+          >
+            {notifPrefs.enabled ? 'Activas' : 'Apagadas'}
+          </span>
+        </div>
+        <div className="small muted" style={{ lineHeight: 1.4, marginBottom: 10 }}>
+          Recordatorios para tu gym, caminatas de 10 min post-comida (glucosa/hígado), escudo proteico, higiene de apnea y reporte dominical.
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 7, marginBottom: 10 }}>
+          {[
+            { key: 'gymTime', label: '🏋️ SmartFit (Lun–Vie)' },
+            { key: 'lunchWalkTime', label: '🚶 Caminata 10m post-almuerzo' },
+            { key: 'proteinShieldTime', label: '🥛 Escudo de Proteína tarde' },
+            { key: 'dinnerWalkTime', label: '🚶 Caminata 10m post-cena' },
+            { key: 'sleepWindDownTime', label: '😴 Preparar descanso (Apnea)' },
+          ].map((row) => (
+            <label
+              key={row.key}
+              className="row between"
+              style={{
+                padding: '7px 10px',
+                borderRadius: 11,
+                background: 'var(--surface-2)',
+                fontSize: 12.5,
+              }}
+            >
+              <span>{row.label}</span>
+              <input
+                type="time"
+                value={notifPrefs[row.key]}
+                onChange={(e) =>
+                  setNotifPrefs((p) => ({ ...p, [row.key]: e.target.value }))
+                }
+                style={{
+                  background: 'var(--surface)',
+                  color: 'var(--label)',
+                  border: 'var(--hair) solid var(--sep-op)',
+                  borderRadius: 8,
+                  padding: '3px 7px',
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                }}
+              />
+            </label>
+          ))}
+        </div>
+
+        <div className="fj-grid2" style={{ marginBottom: 8 }}>
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={savingNotifs}
+            onClick={async () => {
+              setSavingNotifs(true);
+              try {
+                const next = { ...notifPrefs, enabled: true };
+                setNotifPrefs(next);
+                const res = await applyCristianNotifications(next);
+                useUI.getState().toast(res.message);
+              } finally {
+                setSavingNotifs(false);
+              }
+            }}
+          >
+            {savingNotifs
+              ? 'Guardando...'
+              : notifPrefs.enabled
+                ? 'Actualizar alertas'
+                : 'Activar alertas'}
+          </Button>
+          <Button
+            size="sm"
+            variant="tinted"
+            onClick={async () => {
+              const res = await sendTestCristianNotification();
+              useUI.getState().toast(res.message);
+            }}
+          >
+            Probar (3 seg)
+          </Button>
+        </div>
+
+        {notifPrefs.enabled && (
+          <Button
+            size="sm"
+            variant="ghost"
+            style={{ width: '100%', marginBottom: 8 }}
+            onClick={async () => {
+              const next = { ...notifPrefs, enabled: false };
+              setNotifPrefs(next);
+              const res = await applyCristianNotifications(next);
+              useUI.getState().toast(res.message);
+            }}
+          >
+            Pausar notificaciones
+          </Button>
+        )}
+
+        <div
+          style={{
+            padding: '10px 11px',
+            borderRadius: 12,
+            background: 'var(--surface-2)',
+            border: 'var(--hair) solid var(--sep-op)',
+          }}
+        >
+          <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 3 }}>
+            📱 Widgets de Pantalla de Inicio (Ya incluidos en tu APK)
+          </div>
+          <div className="small muted" style={{ lineHeight: 1.4, marginBottom: 8 }}>
+            Mantén presionado un espacio vacío en la pantalla de tu Android → <strong>Widgets</strong> → busca <strong>Forja Aliado</strong> (o <strong>openGym</strong>) y agrega <strong>Rutina de Hoy</strong> o <strong>Meta de Peso (150 → 95 kg)</strong>.
+          </div>
+          <Button
+            size="sm"
+            style={{ width: '100%' }}
+            onClick={() => {
+              syncCristianPlanToOpenGymWidgets(sensors?.weightKg ?? profile.currentWeightKg);
+              useUI.getState().toast('¡Widget sincronizado con tu Semana 1 y meta de peso!');
+            }}
+          >
+            Sincronizar datos del Widget ahora
+          </Button>
+        </div>
+      </div>
+
+      {/* 3c. Clinical Safety Protocol (Sleep Apnea, Hypertension, Prediabetes, Fatty Liver) */}
+      <div className="card" style={{ marginBottom: 12 }}>
+        <div className="row between" style={{ gap: 8, alignItems: 'center' }}>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 15 }}>🩺 Tu Protocolo Clínico Activo</div>
+            <div className="small dim">Apnea · Hipertensión · Prediabetes · Hígado graso</div>
+          </div>
+          <button
+            type="button"
+            className="fj-pill"
+            style={{ fontSize: 11.5, padding: '5px 10px', flexShrink: 0 }}
+            onClick={() => setShowClinical((v) => !v)}
+          >
+            {showClinical ? 'Ocultar' : 'Ver plan'}
+          </button>
+        </div>
+        {showClinical && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
+            {CRISTIAN_MEDICAL_PROTOCOL.map((c) => (
+              <div
+                key={c.id}
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 13,
+                  background: 'var(--surface-2)',
+                  border: 'var(--hair) solid var(--sep-op)',
+                }}
+              >
+                <div className="row between" style={{ gap: 6, marginBottom: 4 }}>
+                  <div style={{ fontWeight: 700, fontSize: 13.5 }}>
+                    {c.emoji} {c.title}
+                  </div>
+                  <span className="tag acc" style={{ fontSize: 10 }}>
+                    {c.priority}
+                  </span>
+                </div>
+                <div className="small muted" style={{ lineHeight: 1.42 }}>
+                  {c.action}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* 3d. Sports Physics & Body Recomposition Science */}
       <div className="card" style={{ marginBottom: 12 }}>
         <div className="row between" style={{ gap: 8, alignItems: 'center' }}>
           <div>

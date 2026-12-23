@@ -222,6 +222,14 @@ describe('Forja Nutrition, SmartFit Real-Animation IDs & Memory', () => {
       expect(existsSync(resolve(mediaRoot, 'clip', `${id}.mp4`)), `Missing MP4 for ${id}`).toBe(true);
       expect(existsSync(resolve(mediaRoot, 'still', `${id}.webp`)), `Missing WebP for ${id}`).toBe(true);
     }
+    const { EXERCISE_FORM_GUIDES } = await import('./athlete/cristianScience.ts');
+    for (const id of ids) {
+      const guide = EXERCISE_FORM_GUIDES[id];
+      expect(guide, `Missing 5-point form guide for ${id}`).toBeTruthy();
+      expect(guide.setup.length).toBeGreaterThan(15);
+      expect(guide.breathing.length).toBeGreaterThan(15);
+      expect(guide.feelRight.length).toBeGreaterThan(15);
+    }
   });
 
   it('includes Cristian real meal system and builds a clean Coach weekly report', async () => {

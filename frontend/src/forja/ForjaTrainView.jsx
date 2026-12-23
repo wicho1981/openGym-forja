@@ -10,6 +10,7 @@ import { getAlternativeExercisesFor, getExerciseTip } from './routineBuilder.ts'
 import { ForjaNumberStepper } from './ForjaWidgets.jsx';
 import { getCristianDayPlan } from './athlete/cristianPlan.ts';
 import CristianExerciseMedia from './athlete/CristianExerciseMedia.jsx';
+import ExerciseFormChecklist from './athlete/ExerciseFormChecklist.jsx';
 import './forja.css';
 
 function fmtTime(sec) {
@@ -107,16 +108,17 @@ export default function ForjaTrainView() {
       // ignore
     }
 
+    // 90s recovery between sets supports safe blood-pressure normalization (hypertension protocol)
     if (nextForCur.length >= cur.sets) {
       if (exIdx < exercises.length - 1) {
-        setRestLeft(cur.sec ? 0 : 75);
+        setRestLeft(cur.sec ? 0 : 90);
         setExIdx((i) => i + 1);
       } else {
         setRestLeft(0);
         setFinishing(true);
       }
     } else {
-      setRestLeft(cur.sec ? 0 : 75);
+      setRestLeft(cur.sec ? 0 : 90);
     }
   };
 
@@ -284,11 +286,22 @@ export default function ForjaTrainView() {
 
       <div className="card" style={{ marginBottom: 10 }}>
         <div className="row between" style={{ gap: 8, alignItems: 'flex-start' }}>
-          <div>
+          <div style={{ minWidth: 0, flex: 1 }}>
             <h2 style={{ fontSize: 19, margin: 0, lineHeight: 1.2 }}>{cur.name}</h2>
-            <div className="small muted" style={{ marginTop: 4, lineHeight: 1.4 }}>
-              {getExerciseTip(cur.id)}
+            <div
+              className="small"
+              style={{
+                marginTop: 6,
+                padding: '6px 9px',
+                borderRadius: 10,
+                background: 'color-mix(in srgb, var(--acc) 13%, transparent)',
+                color: 'var(--label)',
+                lineHeight: 1.35,
+              }}
+            >
+              💨 <strong>Respira continuo:</strong> exhala al hacer fuerza, inhala al volver (nunca aguantes el aire).
             </div>
+            <ExerciseFormChecklist key={cur.id} exerciseId={cur.id} />
           </div>
         </div>
 
